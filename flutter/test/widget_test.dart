@@ -55,6 +55,17 @@ void main() {
           },
         };
       }
+      if (call.method == 'getDownloadMonitoringStatus') {
+        return {
+          'ok': true,
+          'data': {
+            'enabled': false,
+            'folderAuthorized': false,
+            'schedule': 'WorkManager — 15 minutes minimum',
+            'scope': 'Dossier partagé autorisé',
+          },
+        };
+      }
       if (call.method == 'getFirewallStatus') {
         return {
           'ok': true,
@@ -92,7 +103,7 @@ void main() {
     await tester.tap(find.text('Antivirus local'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('structure Flutter'), findsOneWidget);
+    expect(find.textContaining('La surveillance automatique des fichiers'), findsOneWidget);
     expect(find.text('État actuel : À valider'), findsOneWidget);
   });
 }
