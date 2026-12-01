@@ -83,7 +83,7 @@ class DashboardPage extends StatelessWidget {
               child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('CENTRE DE SÉCURITÉ', style: TextStyle(color: green, fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.bold)),
                 SizedBox(height: 10),
-                Text('Votre téléphone,\\nsous surveillance.', style: TextStyle(fontSize: 24, height: 1.15, fontWeight: FontWeight.w800)),
+                Text('Votre téléphone,\nsous surveillance.', style: TextStyle(fontSize: 24, height: 1.15, fontWeight: FontWeight.w800)),
                 SizedBox(height: 10),
                 Text('Validation des modules en cours. Aucun statut « protégé » sans vérification réelle.', style: TextStyle(color: Color(0xFFC2D3C7), height: 1.4)),
               ]),
