@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import java.security.MessageDigest
+import java.io.File
 
 data class DownloadScanCandidate(
     val uri: Uri,
@@ -38,8 +39,12 @@ object DownloadedFileScanner {
     private const val CLEAN_VERDICT = "Aucun indicateur détecté par les règles locales disponibles"
 
     fun scanTree(context: Context, treeUri: Uri): DownloadScanSummary {
-        val root = DocumentFile.fromTreeUri(context, treeUri)
-            ?: throw IllegalStateException("Le dossier sélectionné n'est plus accessible.")
+        val root = if (treeUri.scheme == "file") {
+            DocumentFile.fromFile(File(treeUri.path ?: throw IllegalStateException("Chemin de stockage invalide.")))
+        } else {
+            DocumentFile.fromTreeUri(context, treeUri)
+                ?: throw IllegalStateException("Le dossier sélectionné n'est plus accessible.")
+        }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val flagged = mutableListOf<String>()
         val unscanned = mutableListOf<String>()
