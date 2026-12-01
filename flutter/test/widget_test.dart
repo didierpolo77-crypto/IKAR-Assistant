@@ -28,6 +28,11 @@ void main() {
   });
 
   testWidgets('diagnostic page renders verified native status responses', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     const channel = MethodChannel('com.ikar.assistant/native');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -102,17 +107,7 @@ void main() {
     expect(find.text('Disponible'), findsOneWidget);
     expect(find.text('ACCÈS AU STOCKAGE'), findsOneWidget);
     expect(find.text('Autoriser l’accès étendu au stockage'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('ÉTAT DU PARE-FEU DNS'),
-      250,
-      scrollable: find.byType(Scrollable).last,
-    );
     expect(find.text('ÉTAT DU PARE-FEU DNS'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Configurer l’accès aux notifications'),
-      250,
-      scrollable: find.byType(Scrollable).last,
-    );
     expect(find.text('Configurer l’accès aux notifications'), findsOneWidget);
   });
 
