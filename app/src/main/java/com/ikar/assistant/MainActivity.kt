@@ -366,6 +366,7 @@ private fun IkarHome(
     var observedMediaChanges by remember { mutableIntStateOf(SharedStorageBehaviorMonitor.recentChangeCount(context)) }
     var observedInstallCount by remember { mutableIntStateOf(SharedStorageBehaviorMonitor.recentInstallCount(context)) }
     var notificationsSeen by remember { mutableIntStateOf(context.getSharedPreferences("ikar_notification_privacy", android.content.Context.MODE_PRIVATE).getInt("notifications_seen", 0)) }
+    var notificationListenerConnected by remember { mutableStateOf(context.getSharedPreferences("ikar_notification_privacy", android.content.Context.MODE_PRIVATE).getBoolean("listener_connected", false)) }
     var sensitiveNotifications by remember { mutableIntStateOf(context.getSharedPreferences("ikar_notification_privacy", android.content.Context.MODE_PRIVATE).getInt("sensitive_count", 0)) }
     var lastNotificationCategory by remember { mutableStateOf(context.getSharedPreferences("ikar_notification_privacy", android.content.Context.MODE_PRIVATE).getString("last_category", "Aucune") ?: "Aucune") }
 
@@ -516,6 +517,7 @@ private fun IkarHome(
             observedInstallCount = SharedStorageBehaviorMonitor.recentInstallCount(context)
             val notificationPrefs = context.getSharedPreferences("ikar_notification_privacy", android.content.Context.MODE_PRIVATE)
             notificationsSeen = notificationPrefs.getInt("notifications_seen", 0)
+            notificationListenerConnected = notificationPrefs.getBoolean("listener_connected", false)
             sensitiveNotifications = notificationPrefs.getInt("sensitive_count", 0)
             lastNotificationCategory = notificationPrefs.getString("last_category", "Aucune") ?: "Aucune"
             threatIntelCount = ThreatIntelStore.indicatorCount(context)
@@ -1392,6 +1394,7 @@ private fun IkarHome(
                 val deviceBehavior = DeviceBehaviorAnalyzer.assess(observedMediaChanges, observedInstallCount)
                 Text("Corrélation comportementale locale : ${deviceBehavior.level} (${deviceBehavior.score}/100)", style = MaterialTheme.typography.titleSmall)
                 deviceBehavior.reasons.forEach { reason -> Text("• $reason", style = MaterialTheme.typography.bodySmall) }
+                Text(if (notificationListenerConnected) "Surveillance des notifications : service connecté à Android." else "Surveillance des notifications : service non connecté. Vérifie l’accès spécial « Accès aux notifications » dans les paramètres Android.", color = if (notificationListenerConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 Text("Notifications traitées localement : $notificationsSeen · sensibles (codes/finance) : $sensitiveNotifications · dernière catégorie : $lastNotificationCategory. Le texte des notifications n'est pas conservé.", style = MaterialTheme.typography.bodySmall)
                 if (SharedStorageBehaviorMonitor.recentBurstDetected(context)) {
                     Text("Attention : une rafale de changements a été observée récemment dans les médias partagés. Lance un audit du dossier choisi.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
