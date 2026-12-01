@@ -1,8 +1,6 @@
 plugins {
-    // Keep the Android and Kotlin Gradle plugins on a mutually supported
-    // toolchain. Flutter's current stable Gradle plugin requires this modern
-    // plugin DSL rather than a legacy buildscript classpath.
+    // Pin only the Android Gradle Plugin here. Flutter's included Gradle build
+    // places Kotlin Gradle plugins on the build classpath; requesting a second
+    // version (even with apply false) makes Gradle reject the unknown classpath version.
     id("com.android.application") version "8.11.1" apply false
-    id("org.jetbrains.kotlin.android") version "2.2.20" apply false
-    id("org.jetbrains.kotlin.kapt") version "2.2.20" apply false
 }
