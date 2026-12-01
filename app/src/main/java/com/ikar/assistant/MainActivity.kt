@@ -2,6 +2,7 @@ package com.ikar.assistant
 
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.AppNetworkUsageMonitor
+import com.ikar.assistant.security.FolderAuditScheduler
 import com.ikar.assistant.security.MalwareBazaarStore
 import com.ikar.assistant.security.MalwareBazaarSyncScheduler
 import com.ikar.assistant.security.NativeYaraEngine
@@ -27,12 +29,15 @@ import com.ikar.assistant.security.YaraForgeRulesScheduler
  */
 class MainActivity : FlutterActivity() {
     private val channelName = "com.ikar.assistant/native"
+    private val downloadFolderRequestCode = 7401
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Preserve native security initialization while the presentation moves to Flutter.
         NativeYaraEngine.initialize()
+        // WorkManager persists this schedule; the worker stays idle until the user authorizes a folder.
+        FolderAuditScheduler.enable(this)
         YaraForgeRulesScheduler.enable(this)
         YaraForgeRulesScheduler.updateNow(this)
         MalwareBazaarSyncScheduler.enable(this)
@@ -70,6 +75,15 @@ class MainActivity : FlutterActivity() {
                 "getDeviceInfo" -> deviceInfo()
                 "getSecurityCapabilities" -> securityCapabilities()
                 "getFirewallStatus" -> firewallStatus()
+                "getDownloadMonitoringStatus" -> downloadMonitoringStatus()
+                "chooseDownloadFolder" -> {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    startActivityForResult(intent, downloadFolderRequestCode)
+                    mapOf("pickerOpened" to true)
+                }
                 "getNotificationAccessStatus" -> mapOf(
                     "enabled" to isNotificationListenerEnabled()
                 )
@@ -101,6 +115,40 @@ class MainActivity : FlutterActivity() {
                 )
             )
         }
+    }
+
+
+    @Deprecated("Deprecated by Android, retained for the SAF result contract.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != downloadFolderRequestCode || resultCode != RESULT_OK) return
+        val treeUri: Uri = data?.data ?: return
+        val grantedFlags = data.flags and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try {
+            contentResolver.takePersistableUriPermission(treeUri, grantedFlags)
+            getSharedPreferences("ikar_security_center", MODE_PRIVATE).edit()
+                .putString("monitored_folder_uri", treeUri.toString())
+                .putBoolean("folder_monitoring_enabled", true)
+                .apply()
+            FolderAuditScheduler.enable(this)
+            FolderAuditScheduler.runNow(this)
+        } catch (_: SecurityException) {
+            getSharedPreferences("ikar_security_center", MODE_PRIVATE).edit()
+                .putBoolean("folder_monitoring_enabled", false)
+                .apply()
+        }
+    }
+
+    private fun downloadMonitoringStatus(): Map<String, Any> {
+        val prefs = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
+        val configured = !prefs.getString("monitored_folder_uri", null).isNullOrBlank()
+        return mapOf(
+            "enabled" to (configured && prefs.getBoolean("folder_monitoring_enabled", false)),
+            "folderAuthorized" to configured,
+            "schedule" to "WorkManager — périodicité minimale Android de 15 minutes",
+            "scope" to "Uniquement le dossier partagé choisi par l’utilisateur"
+        )
     }
 
     private fun deviceInfo(): Map<String, Any> {
