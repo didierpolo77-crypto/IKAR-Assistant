@@ -1,27 +1,27 @@
 # IKAR Flutter migration
 
-This directory contains the new Flutter interface for IKAR Assistant. Flutter + Dart is the chosen user-facing interface; the former Jetpack Compose screens are not the target design and must not be carried forward as the app's interface.
+This directory contains the Flutter + Dart application and is the sole user-facing UI target. The former Jetpack Compose launcher has been replaced on this migration branch by a FlutterActivity. Compose is no longer configured as an app UI dependency.
 
-## New interface
-- Dark/green Material 3 dashboard.
-- Eight dedicated module cards: local antivirus, downloads, quarantine, firewall, Web Shield, privacy, notifications, and AI assistant.
-- Separate module detail pages and a diagnostic entry point.
-- Honest module states: no fake antivirus, firewall, notification, or AI results.
-- The Flutter shell is a UI prototype until its Android bridge is connected.
+## Current migration slice
+- Flutter dark/green Material 3 dashboard and eight module cards.
+- Android Gradle Flutter embedding configured; `.MainActivity` now extends `FlutterActivity` and is the manifest launcher.
+- Native startup for YARA Forge, MalwareBazaar synchronization, emergency screen protection, and shared-storage behavior monitoring is preserved.
+- MethodChannel `com.ikar.assistant/native` implements read-only device, security-capability, firewall, notification-access, and Usage Access status calls, plus links to the relevant Android settings.
+- Flutter diagnostics reads the device and security capability data from that channel.
+- The Android native services remain implementation components, not a second user interface.
 
 ## Android compatibility target
 - Android 14, 32-bit ARMv7 (armeabi-v7a).
 - Preserve application ID `com.ikar.assistant` and existing app data.
 - Keep Android permissions, foreground services, notification listener, VPN service, secure storage, Room database, and YARA JNI in native Android/Kotlin/C++.
 - Use Dart for all user-facing screens, navigation, state, and application orchestration.
-- The old Compose presentation is temporary migration source only; it must not remain accessible as a user-facing fallback in the completed app.
+- No Compose launcher or Compose fallback is retained in this branch.
 
-## Integration plan
-1. Validate the Flutter UI shell with Flutter stable, widget tests, and Android tooling.
-2. Add a Flutter Android host while preserving the existing native security and assistant components.
-3. Define typed MethodChannel and EventChannel contracts for scanner, quarantine, notification status, network status, permissions, chat, and voice.
-4. Move feature behavior out of Compose callbacks into native services/repositories and expose tested contracts to Dart.
-5. Switch the launcher to Flutter and verify the new interface on the ARMv7 Android target.
-6. Retire the old Compose screens after each feature has a verified Flutter route; do not use the old interface as a rollback screen.
+## Remaining integration
+1. Validate the combined Flutter + Android Gradle build and ARMv7 APK in CI.
+2. Add SAF document scanning and encrypted quarantine MethodChannel calls, with digest and restore tests.
+3. Add consent-based VPN controls and notification status/events to Flutter.
+4. Connect the assistant chat, local memory, voice input/output, reminders, and floating bubble.
+5. Replace placeholder module pages with verified workflows and test on Android 14 ARMv7.
 
-This prototype is not yet a standalone, fully integrated APK and must not be represented as a completed migration.
+The Flutter launcher and read-only bridge are implemented in source, but the combined APK build and physical-device behavior are not yet validated. Do not treat modules without a connected workflow as operational.
