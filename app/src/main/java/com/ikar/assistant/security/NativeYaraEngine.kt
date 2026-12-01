@@ -24,6 +24,11 @@ object NativeYaraEngine {
         }
     }
 
+    fun isAvailable(): Boolean {
+        initialize()
+        return loaded
+    }
+
     private external fun nativeScanFile(filePath: String, rulesDirectory: String, generation: Long): String
     private external fun nativeValidateRules(rulesDirectory: String): String
 
