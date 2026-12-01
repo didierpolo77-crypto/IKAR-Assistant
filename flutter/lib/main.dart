@@ -253,7 +253,7 @@ class DiagnosticPage extends StatelessWidget {
             const Text('ÉTAT DU PARE-FEU DNS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             _DiagnosticRow('Tunnel DNS', firewall['dnsFirewallRunning'] == true ? 'Déclaré actif' : 'Arrêté'),
-            _DiagnosticRow('Mode', '\${firewall['mode'] ?? 'Inconnu'}'),
+            _DiagnosticRow('Mode', '${firewall['mode'] ?? 'Inconnu'}'),
             if (firewall['limitations'] is List)
               ...((firewall['limitations'] as List).map((item) => Padding(
                 padding: const EdgeInsets.only(top: 6),
