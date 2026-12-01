@@ -45,6 +45,8 @@ fun SystemAccessCenter() {
     var seenCount by remember { mutableStateOf(notificationPrefs.getInt("notifications_seen", 0)) }
     var sensitiveCount by remember { mutableStateOf(notificationPrefs.getInt("sensitive_count", 0)) }
     var removedCount by remember { mutableStateOf(notificationPrefs.getInt("notifications_removed", 0)) }
+    var listenerConnected by remember { mutableStateOf(notificationPrefs.getBoolean("listener_connected", false)) }
+    var activeNotifications by remember { mutableStateOf(notificationPrefs.getInt("active_notifications", 0)) }
 
     fun refreshAccessState() {
         microphone = ContextCompat.checkSelfPermission(
@@ -60,6 +62,8 @@ fun SystemAccessCenter() {
         seenCount = notificationPrefs.getInt("notifications_seen", 0)
         sensitiveCount = notificationPrefs.getInt("sensitive_count", 0)
         removedCount = notificationPrefs.getInt("notifications_removed", 0)
+        listenerConnected = notificationPrefs.getBoolean("listener_connected", false)
+        activeNotifications = notificationPrefs.getInt("active_notifications", 0)
     }
     androidx.compose.runtime.LaunchedEffect(Unit) { refreshAccessState() }
 
@@ -90,8 +94,10 @@ fun SystemAccessCenter() {
             AccessLine("Fichiers personnels", "Accès sur sélection", "IKAR ne parcourt que les fichiers et dossiers que tu lui désignes avec le sélecteur Android.")
             AccessLine("Liste des applications", "Visibilité déclarée", "Permet l'audit des applications installées et de leurs informations publiques.")
             AccessLine("Accessibilité et contenu des autres applications", "Non activé", "Aucun service d'accessibilité IKAR n'est installé pour lire ou contrôler les écrans d'autres applications.")
-            AccessLine("Notifications de toutes les applications", if (listenerEnabled) "Surveillance activée" else "À autoriser", "IKAR signale chaque notification reçue ou actualisée, ainsi que chaque notification retirée, après activation de l’accès Android.")
-            AccessLine("Événements observés", "$seenCount reçues · $removedCount retirées · $sensitiveCount sensibles", "Le texte des notifications est analysé en mémoire puis abandonné. Les alertes IKAR affichent l’application, pas le contenu privé.")
+            AccessLine("Accès aux notifications", if (listenerEnabled) "Autorisé dans Android" else "À autoriser", "Cet accès système doit rester activé dans les réglages Android.")
+            AccessLine("Service de surveillance", if (listenerConnected) "Connecté" else if (listenerEnabled) "En attente ou reconnexion" else "Non connecté", "IKAR actualise cet état à la connexion et à la déconnexion du service. Android peut suspendre temporairement le service.")
+            AccessLine("Notifications actuellement actives", activeNotifications.toString(), "Nombre initial observé à la connexion du service ; il peut évoluer après les événements suivants.")
+            AccessLine("Événements observés", "$seenCount reçues ou actualisées · $removedCount retirées · $sensitiveCount sensibles", "Le texte des notifications est analysé en mémoire puis abandonné. Les alertes IKAR affichent l’application, pas le contenu privé.")
             AccessLine("Données privées des applications", "Inaccessibles", "Android isole les données internes, mots de passe et conversations des autres applications.")
             Text("Confidentialité notifications : IKAR examine le texte uniquement en mémoire pour classer l’alerte. Le contenu, les codes et les aperçus ne sont pas stockés, exportés ou envoyés à l’IA. Android peut toutefois limiter la surveillance si l’accès est révoqué ou si le système arrête le service.", style = MaterialTheme.typography.bodySmall)
 
