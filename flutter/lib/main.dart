@@ -172,6 +172,8 @@ class ModulePage extends StatelessWidget {
   const ModulePage({super.key, required this.module});
   final SecurityModule module;
 
+  static const _native = MethodChannel('com.ikar.assistant/native');
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(module.title)),
@@ -182,9 +184,35 @@ class ModulePage extends StatelessWidget {
         const SizedBox(height: 16),
         Text(module.description, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
-        const Text('Cette page est une structure Flutter. Le moteur Android correspondant doit être relié et testé avant d’annoncer que la protection est active.', style: TextStyle(color: muted, height: 1.5)),
+        const Text('La surveillance automatique des fichiers nécessite une autorisation initiale du dossier partagé. IKAR analyse ensuite ce dossier en arrière-plan, dans les limites d’Android.', style: TextStyle(color: muted, height: 1.5)),
         const SizedBox(height: 18),
         Text('État actuel : ${module.status}', style: const TextStyle(color: green, fontWeight: FontWeight.bold)),
+        if (module.title == 'Téléchargements') ...[
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              icon: const Icon(Icons.folder_open),
+              label: const Text('Autoriser le dossier Téléchargements'),
+              onPressed: () async {
+                try {
+                  await _native.invokeMethod<void>('chooseDownloadFolder');
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Choisis le dossier Téléchargements dans Android pour activer la surveillance automatique.')),
+                    );
+                  }
+                } on PlatformException catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Impossible d’ouvrir le sélecteur : ${error.message ?? error.code}')),
+                    );
+                  }
+                }
+              },
+            ),
+          ),
+        ],
       ]),
     ),
   );
@@ -199,7 +227,8 @@ class DiagnosticPage extends StatelessWidget {
     final deviceEnvelope = await _native.invokeMapMethod<String, dynamic>('getDeviceInfo');
     final securityEnvelope = await _native.invokeMapMethod<String, dynamic>('getSecurityCapabilities');
     final firewallEnvelope = await _native.invokeMapMethod<String, dynamic>('getFirewallStatus');
-    if (deviceEnvelope?['ok'] != true || securityEnvelope?['ok'] != true || firewallEnvelope?['ok'] != true) {
+    final downloadEnvelope = await _native.invokeMapMethod<String, dynamic>('getDownloadMonitoringStatus');
+    if (deviceEnvelope?['ok'] != true || securityEnvelope?['ok'] != true || firewallEnvelope?['ok'] != true || downloadEnvelope?['ok'] != true) {
       throw PlatformException(
         code: 'NATIVE_STATUS_UNAVAILABLE',
         message: 'Android n’a pas fourni un état vérifiable.',
@@ -209,6 +238,7 @@ class DiagnosticPage extends StatelessWidget {
       'device': Map<String, dynamic>.from(deviceEnvelope!['data'] as Map),
       'security': Map<String, dynamic>.from(securityEnvelope!['data'] as Map),
       'firewall': Map<String, dynamic>.from(firewallEnvelope!['data'] as Map),
+      'downloads': Map<String, dynamic>.from(downloadEnvelope!['data'] as Map),
     };
   }
 
@@ -233,6 +263,7 @@ class DiagnosticPage extends StatelessWidget {
         final device = snapshot.data!['device'] as Map<String, dynamic>;
         final security = snapshot.data!['security'] as Map<String, dynamic>;
         final firewall = snapshot.data!['firewall'] as Map<String, dynamic>;
+        final downloads = snapshot.data!['downloads'] as Map<String, dynamic>;
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -249,6 +280,12 @@ class DiagnosticPage extends StatelessWidget {
             _DiagnosticRow('Accès aux notifications', security['notificationListenerEnabled'] == true ? 'Autorisé' : 'Non autorisé'),
             _DiagnosticRow('Accès aux statistiques', security['usageAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
             _DiagnosticRow('Consentement VPN', security['vpnConsentGranted'] == true ? 'Accordé' : 'Non accordé'),
+            const SizedBox(height: 20),
+            const Text('SURVEILLANCE AUTOMATIQUE DES FICHIERS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            _DiagnosticRow('Dossier autorisé', downloads['folderAuthorized'] == true ? 'Oui' : 'Non'),
+            _DiagnosticRow('Surveillance', downloads['enabled'] == true ? 'Planifiée' : 'En attente d’autorisation'),
+            _DiagnosticRow('Cadence', '${downloads['schedule']}'),
             const SizedBox(height: 20),
             const Text('ÉTAT DU PARE-FEU DNS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
