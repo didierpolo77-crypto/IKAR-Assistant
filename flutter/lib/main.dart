@@ -306,7 +306,7 @@ class DiagnosticPage extends StatelessWidget {
                   }
                 }
               },
-              icon: const Icon(Icons.folder_managed),
+              icon: const Icon(Icons.folder_open),
               label: const Text('Autoriser l’accès étendu au stockage'),
             ),
             const SizedBox(height: 20),
