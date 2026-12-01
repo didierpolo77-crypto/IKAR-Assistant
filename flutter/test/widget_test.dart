@@ -55,6 +55,16 @@ void main() {
           },
         };
       }
+      if (call.method == 'getFirewallStatus') {
+        return {
+          'ok': true,
+          'data': {
+            'dnsFirewallRunning': false,
+            'mode': 'IPv4 DNS uniquement',
+            'limitations': ['HTTPS non déchiffré'],
+          },
+        };
+      }
       return null;
     });
     addTearDown(() => TestDefaultBinaryMessengerBinding.instance
@@ -68,6 +78,8 @@ void main() {
     expect(find.text('armeabi-v7a'), findsOneWidget);
     expect(find.text('Moteur YARA natif'), findsOneWidget);
     expect(find.text('Disponible'), findsOneWidget);
+    expect(find.text('ÉTAT DU PARE-FEU DNS'), findsOneWidget);
+    expect(find.text('Configurer l’accès aux notifications'), findsOneWidget);
   });
 
   testWidgets('module detail clearly identifies native integration as pending', (tester) async {
