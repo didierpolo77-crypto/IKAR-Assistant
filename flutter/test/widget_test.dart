@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ikar_assistant/main.dart';
 
@@ -9,6 +9,8 @@ void main() {
     expect(find.text('IKAR'), findsOneWidget);
     expect(find.text('Modules de protection'), findsOneWidget);
     expect(find.text('Antivirus local'), findsOneWidget);
+    expect(find.textContaining('Aucun statut « protégé »'), findsOneWidget);
+
     await tester.scrollUntilVisible(
       find.text('Pare-feu'),
       250,
@@ -21,11 +23,15 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Web Shield'), findsOneWidget);
-    expect(find.textContaining('Aucun statut'), findsOneWidget);
   });
 
   testWidgets('module detail clearly identifies native integration as pending', (tester) async {
+    await tester.view.setPhysicalSize(const Size(800, 1200));
+    await tester.view.setDevicePixelRatio(1);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const IkarApp());
+
     await tester.tap(find.text('Antivirus local'));
     await tester.pumpAndSettle();
 
