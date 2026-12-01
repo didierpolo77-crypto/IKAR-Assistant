@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Environment
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -66,9 +67,15 @@ class FolderAuditWorker(
 
     override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences("ikar_security_center", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("folder_monitoring_enabled", false)) return Result.success()
-        val rawUri = prefs.getString("monitored_folder_uri", null) ?: return Result.success()
-        val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return Result.failure()
+        val broadStorageGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            Environment.isExternalStorageManager()
+        val rawUri = prefs.getString("monitored_folder_uri", null)
+        val uri = when {
+            broadStorageGranted -> Uri.fromFile(Environment.getExternalStorageDirectory())
+            prefs.getBoolean("folder_monitoring_enabled", false) && !rawUri.isNullOrBlank() ->
+                runCatching { Uri.parse(rawUri) }.getOrNull() ?: return Result.failure()
+            else -> return Result.success()
+        }
 
         return try {
             val report = SecurityCenter.auditFolder(applicationContext, uri)
