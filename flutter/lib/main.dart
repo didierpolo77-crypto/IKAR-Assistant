@@ -1,3 +1,6 @@
+// Keep the stable Flutter Material library as the UI foundation while the SDK
+// transitions its umbrella import to the separately packaged material_ui API.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 void main() => runApp(const IkarApp());
@@ -80,7 +83,7 @@ class DashboardPage extends StatelessWidget {
               child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('CENTRE DE SÉCURITÉ', style: TextStyle(color: green, fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.bold)),
                 SizedBox(height: 10),
-                Text('Votre téléphone,\nsous surveillance.', style: TextStyle(fontSize: 24, height: 1.15, fontWeight: FontWeight.w800)),
+                Text('Votre téléphone,\\nsous surveillance.', style: TextStyle(fontSize: 24, height: 1.15, fontWeight: FontWeight.w800)),
                 SizedBox(height: 10),
                 Text('Validation des modules en cours. Aucun statut « protégé » sans vérification réelle.', style: TextStyle(color: Color(0xFFC2D3C7), height: 1.4)),
               ]),
@@ -114,7 +117,7 @@ class DashboardPage extends StatelessWidget {
     ),
     bottomNavigationBar: NavigationBar(
       backgroundColor: panel,
-      indicatorColor: green.withOpacity(0.18),
+      indicatorColor: green.withValues(alpha: 0.18),
       destinations: const [
         NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Accueil'),
         NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Assistant'),
