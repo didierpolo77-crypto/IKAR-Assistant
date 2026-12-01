@@ -59,7 +59,10 @@ object ArchiveContentInspector {
                     totalExpanded += count
                     if (entryBytes > MAX_ENTRY_BYTES) { incomplete = "une entrée dépasse 8 Mio"; break }
                     if (totalExpanded > MAX_TOTAL_EXPANDED_BYTES) { incomplete = "décompression limitée à 32 Mio par archive"; break }
-                    if (totalExpanded / compressedSize.coerceAtLeast(1L) > MAX_EXPANSION_RATIO) {
+                    // Floating-point comparison avoids integer truncation (e.g. 100.01:1 -> 100:1).
+                    if (totalExpanded.toDouble() >
+                        compressedSize.coerceAtLeast(1L).toDouble() * MAX_EXPANSION_RATIO.toDouble()
+                    ) {
                         incomplete = "ratio de décompression supérieur à 100:1"
                         break
                     }
