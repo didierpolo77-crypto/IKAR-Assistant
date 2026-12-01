@@ -198,7 +198,8 @@ class DiagnosticPage extends StatelessWidget {
   Future<Map<String, dynamic>> _loadStatus() async {
     final deviceEnvelope = await _native.invokeMapMethod<String, dynamic>('getDeviceInfo');
     final securityEnvelope = await _native.invokeMapMethod<String, dynamic>('getSecurityCapabilities');
-    if (deviceEnvelope?['ok'] != true || securityEnvelope?['ok'] != true) {
+    final firewallEnvelope = await _native.invokeMapMethod<String, dynamic>('getFirewallStatus');
+    if (deviceEnvelope?['ok'] != true || securityEnvelope?['ok'] != true || firewallEnvelope?['ok'] != true) {
       throw PlatformException(
         code: 'NATIVE_STATUS_UNAVAILABLE',
         message: 'Android n’a pas fourni un état vérifiable.',
@@ -207,6 +208,7 @@ class DiagnosticPage extends StatelessWidget {
     return {
       'device': Map<String, dynamic>.from(deviceEnvelope!['data'] as Map),
       'security': Map<String, dynamic>.from(securityEnvelope!['data'] as Map),
+      'firewall': Map<String, dynamic>.from(firewallEnvelope!['data'] as Map),
     };
   }
 
@@ -230,6 +232,7 @@ class DiagnosticPage extends StatelessWidget {
         }
         final device = snapshot.data!['device'] as Map<String, dynamic>;
         final security = snapshot.data!['security'] as Map<String, dynamic>;
+        final firewall = snapshot.data!['firewall'] as Map<String, dynamic>;
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -246,9 +249,33 @@ class DiagnosticPage extends StatelessWidget {
             _DiagnosticRow('Accès aux notifications', security['notificationListenerEnabled'] == true ? 'Autorisé' : 'Non autorisé'),
             _DiagnosticRow('Accès aux statistiques', security['usageAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
             _DiagnosticRow('Consentement VPN', security['vpnConsentGranted'] == true ? 'Accordé' : 'Non accordé'),
+            const SizedBox(height: 20),
+            const Text('ÉTAT DU PARE-FEU DNS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            _DiagnosticRow('Tunnel DNS', firewall['dnsFirewallRunning'] == true ? 'Déclaré actif' : 'Arrêté'),
+            _DiagnosticRow('Mode', '\${firewall['mode'] ?? 'Inconnu'}'),
+            if (firewall['limitations'] is List)
+              ...((firewall['limitations'] as List).map((item) => Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('• $item', style: const TextStyle(color: muted, height: 1.35)),
+              ))),
+            const SizedBox(height: 20),
+            const Text('AUTORISATIONS ANDROID', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: () async { await _native.invokeMethod('openNotificationAccessSettings'); },
+              icon: const Icon(Icons.notifications_active_outlined),
+              label: const Text('Configurer l’accès aux notifications'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async { await _native.invokeMethod('openUsageAccessSettings'); },
+              icon: const Icon(Icons.query_stats),
+              label: const Text('Configurer l’accès aux statistiques'),
+            ),
             const SizedBox(height: 12),
             const Text(
-              'Ces informations décrivent les capacités et autorisations détectées. Elles ne signifient pas que toutes les protections sont actives.',
+              'Ces informations décrivent les capacités et autorisations détectées. Elles ne signifient pas que toutes les protections sont actives. Le statut du tunnel doit être confirmé par le service Android.',
               style: TextStyle(color: muted, height: 1.5),
             ),
           ],
