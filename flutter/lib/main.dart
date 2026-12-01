@@ -228,7 +228,8 @@ class DiagnosticPage extends StatelessWidget {
     final securityEnvelope = await _native.invokeMapMethod<String, dynamic>('getSecurityCapabilities');
     final firewallEnvelope = await _native.invokeMapMethod<String, dynamic>('getFirewallStatus');
     final downloadEnvelope = await _native.invokeMapMethod<String, dynamic>('getDownloadMonitoringStatus');
-    if (deviceEnvelope?['ok'] != true || securityEnvelope?['ok'] != true || firewallEnvelope?['ok'] != true || downloadEnvelope?['ok'] != true) {
+    final storageEnvelope = await _native.invokeMapMethod<String, dynamic>('getStorageAccessStatus');
+    if (deviceEnvelope?['ok'] != true || securityEnvelope?['ok'] != true || firewallEnvelope?['ok'] != true || downloadEnvelope?['ok'] != true || storageEnvelope?['ok'] != true) {
       throw PlatformException(
         code: 'NATIVE_STATUS_UNAVAILABLE',
         message: 'Android n’a pas fourni un état vérifiable.',
@@ -239,6 +240,7 @@ class DiagnosticPage extends StatelessWidget {
       'security': Map<String, dynamic>.from(securityEnvelope!['data'] as Map),
       'firewall': Map<String, dynamic>.from(firewallEnvelope!['data'] as Map),
       'downloads': Map<String, dynamic>.from(downloadEnvelope!['data'] as Map),
+      'storage': Map<String, dynamic>.from(storageEnvelope!['data'] as Map),
     };
   }
 
@@ -264,6 +266,7 @@ class DiagnosticPage extends StatelessWidget {
         final security = snapshot.data!['security'] as Map<String, dynamic>;
         final firewall = snapshot.data!['firewall'] as Map<String, dynamic>;
         final downloads = snapshot.data!['downloads'] as Map<String, dynamic>;
+        final storage = snapshot.data!['storage'] as Map<String, dynamic>;
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -280,6 +283,32 @@ class DiagnosticPage extends StatelessWidget {
             _DiagnosticRow('Accès aux notifications', security['notificationListenerEnabled'] == true ? 'Autorisé' : 'Non autorisé'),
             _DiagnosticRow('Accès aux statistiques', security['usageAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
             _DiagnosticRow('Consentement VPN', security['vpnConsentGranted'] == true ? 'Accordé' : 'Non accordé'),
+            const SizedBox(height: 20),
+            const Text('ACCÈS AU STOCKAGE', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            _DiagnosticRow('Accès à tous les fichiers', storage['allFilesAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
+            Text('${storage['scope']}', style: const TextStyle(color: muted, height: 1.4)),
+            if (storage['limitations'] is List)
+              ...((storage['limitations'] as List).map((item) => Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Text('• $item', style: const TextStyle(color: muted, height: 1.35)),
+              ))),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: () async {
+                try {
+                  await _native.invokeMethod('requestAllFilesAccess');
+                } on PlatformException catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Paramètres de stockage indisponibles : ${error.message ?? error.code}')),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.folder_managed),
+              label: const Text('Autoriser l’accès étendu au stockage'),
+            ),
             const SizedBox(height: 20),
             const Text('SURVEILLANCE AUTOMATIQUE DES FICHIERS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
