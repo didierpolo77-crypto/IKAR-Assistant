@@ -108,6 +108,11 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     expect(find.text('ÉTAT DU PARE-FEU DNS'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Configurer l’accès aux notifications'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Configurer l’accès aux notifications'), findsOneWidget);
   });
 
