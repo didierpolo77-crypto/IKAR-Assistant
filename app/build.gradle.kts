@@ -1,11 +1,9 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.kapt")
     id("dev.flutter.flutter-gradle-plugin")
 }
-
-// Load Kotlin plugins from the root buildscript classpath to avoid Flutter included-build version ambiguity.
-apply(plugin = "org.jetbrains.kotlin.android")
-apply(plugin = "org.jetbrains.kotlin.kapt")
 
 android {
     namespace = "com.ikar.assistant"
