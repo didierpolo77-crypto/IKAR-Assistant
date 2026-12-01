@@ -102,6 +102,11 @@ void main() {
     expect(find.text('Disponible'), findsOneWidget);
     expect(find.text('ACCÈS AU STOCKAGE'), findsOneWidget);
     expect(find.text('Autoriser l’accès étendu au stockage'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('ÉTAT DU PARE-FEU DNS'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('ÉTAT DU PARE-FEU DNS'), findsOneWidget);
     expect(find.text('Configurer l’accès aux notifications'), findsOneWidget);
   });
