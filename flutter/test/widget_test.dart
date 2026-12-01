@@ -26,6 +26,13 @@ void main() {
     expect(find.text('Web Shield'), findsOneWidget);
   });
 
+  testWidgets('diagnostic page reports unavailable bridge in isolated widget tests', (tester) async {
+    await tester.pumpWidget(const IkarApp());
+    await tester.tap(find.byTooltip('Diagnostic'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Diagnostic Android indisponible'), findsOneWidget);
+  });
+
   testWidgets('module detail clearly identifies native integration as pending', (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1;
