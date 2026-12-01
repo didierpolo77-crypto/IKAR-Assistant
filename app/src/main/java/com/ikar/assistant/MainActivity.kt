@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.os.Environment
 import android.os.Bundle
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -76,6 +77,8 @@ class MainActivity : FlutterActivity() {
                 "getSecurityCapabilities" -> securityCapabilities()
                 "getFirewallStatus" -> firewallStatus()
                 "getDownloadMonitoringStatus" -> downloadMonitoringStatus()
+                "getStorageAccessStatus" -> storageAccessStatus()
+                "requestAllFilesAccess" -> requestAllFilesAccess()
                 "chooseDownloadFolder" -> {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -149,6 +152,39 @@ class MainActivity : FlutterActivity() {
             "schedule" to "WorkManager — périodicité minimale Android de 15 minutes",
             "scope" to "Uniquement le dossier partagé choisi par l’utilisateur"
         )
+    }
+
+
+    private fun storageAccessStatus(): Map<String, Any> {
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+        return mapOf(
+            "allFilesAccessGranted" to granted,
+            "permissionName" to "Accès à tous les fichiers",
+            "scope" to "Stockage partagé accessible ; Android conserve des zones privées et restreintes.",
+            "limitations" to listOf(
+                "L’accès spécial ne donne pas accès aux données privées des autres applications.",
+                "Android restreint notamment certains contenus de Android/data et Android/obb.",
+                "L’analyse reste limitée aux fichiers que le système autorise à lire."
+            )
+        )
+    }
+
+    private fun requestAllFilesAccess(): Map<String, Any> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            !Environment.isExternalStorageManager()
+        ) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+            return mapOf("settingsOpened" to true)
+        }
+        return mapOf("settingsOpened" to false, "alreadyGranted" to true)
     }
 
     private fun deviceInfo(): Map<String, Any> {
