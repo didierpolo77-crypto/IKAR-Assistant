@@ -2,6 +2,7 @@
 // transitions its umbrella import to the separately packaged material_ui API.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 void main() => runApp(const IkarApp());
 
@@ -192,12 +193,86 @@ class ModulePage extends StatelessWidget {
 class DiagnosticPage extends StatelessWidget {
   const DiagnosticPage({super.key});
 
+  static const _native = MethodChannel('com.ikar.assistant/native');
+
+  Future<Map<String, dynamic>> _loadStatus() async {
+    final deviceEnvelope = await _native.invokeMapMethod<String, dynamic>('getDeviceInfo');
+    final securityEnvelope = await _native.invokeMapMethod<String, dynamic>('getSecurityCapabilities');
+    if (deviceEnvelope?['ok'] != true || securityEnvelope?['ok'] != true) {
+      throw PlatformException(
+        code: 'NATIVE_STATUS_UNAVAILABLE',
+        message: 'Android n’a pas fourni un état vérifiable.',
+      );
+    }
+    return {
+      'device': Map<String, dynamic>.from(deviceEnvelope!['data'] as Map),
+      'security': Map<String, dynamic>.from(securityEnvelope!['data'] as Map),
+    };
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Diagnostic IKAR')),
-    body: const Padding(
-      padding: EdgeInsets.all(20),
-      child: Text('Les diagnostics Android natifs seront reliés par des canaux de plateforme. Cette maquette ne lit pas encore les états réels du téléphone.', style: TextStyle(color: muted, height: 1.5)),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: _loadStatus(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError || !snapshot.hasData) {
+          return const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text(
+              'Diagnostic Android indisponible. Ouvre cette page dans l’APK IKAR intégrant Flutter pour lire les capacités réelles du téléphone.',
+              style: TextStyle(color: muted, height: 1.5),
+            ),
+          );
+        }
+        final device = snapshot.data!['device'] as Map<String, dynamic>;
+        final security = snapshot.data!['security'] as Map<String, dynamic>;
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const Text('APPAREIL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            _DiagnosticRow('Version Android (API)', '${device['androidSdk']}'),
+            _DiagnosticRow('Version IKAR', '${device['appVersion']}'),
+            _DiagnosticRow('ABI', (device['supportedAbis'] as List).join(', ')),
+            const SizedBox(height: 20),
+            const Text('CAPACITÉS DE SÉCURITÉ', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            _DiagnosticRow('Moteur YARA natif', security['yaraNativeAvailable'] == true ? 'Disponible' : 'Indisponible'),
+            _DiagnosticRow('Fichiers de règles YARA', '${security['yaraRuleFiles']}'),
+            _DiagnosticRow('Accès aux notifications', security['notificationListenerEnabled'] == true ? 'Autorisé' : 'Non autorisé'),
+            _DiagnosticRow('Accès aux statistiques', security['usageAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
+            _DiagnosticRow('Consentement VPN', security['vpnConsentGranted'] == true ? 'Accordé' : 'Non accordé'),
+            const SizedBox(height: 12),
+            const Text(
+              'Ces informations décrivent les capacités et autorisations détectées. Elles ne signifient pas que toutes les protections sont actives.',
+              style: TextStyle(color: muted, height: 1.5),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _DiagnosticRow extends StatelessWidget {
+  const _DiagnosticRow(this.label, this.value);
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(child: Text(label, style: const TextStyle(color: muted))),
+        const SizedBox(width: 12),
+        Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600))),
+      ],
     ),
   );
 }
