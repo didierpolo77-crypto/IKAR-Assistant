@@ -1,12 +1,8 @@
-buildscript {
-    repositories {
-        google()
-        mavenCentral()
-    }
-    dependencies {
-        // Keep Android Gradle Plugin and Kotlin plugin on the same project
-        // classpath so Kotlin's Android integration can resolve BaseExtension.
-        classpath("com.android.tools.build:gradle:8.7.3")
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20")
-    }
+plugins {
+    // Keep the Android and Kotlin Gradle plugins on a mutually supported
+    // toolchain. Flutter's current stable Gradle plugin requires this modern
+    // plugin DSL rather than a legacy buildscript classpath.
+    id("com.android.application") version "8.11.1" apply false
+    id("org.jetbrains.kotlin.android") version "2.2.20" apply false
+    id("org.jetbrains.kotlin.kapt") version "2.2.20" apply false
 }
