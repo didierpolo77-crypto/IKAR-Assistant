@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ikar_assistant/main.dart';
 
@@ -26,11 +27,47 @@ void main() {
     expect(find.text('Web Shield'), findsOneWidget);
   });
 
-  testWidgets('diagnostic page reports unavailable bridge in isolated widget tests', (tester) async {
+  testWidgets('diagnostic page renders verified native status responses', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDeviceInfo') {
+        return {
+          'ok': true,
+          'data': {
+            'androidSdk': 34,
+            'appVersion': '0.70.0',
+            'supportedAbis': ['armeabi-v7a'],
+            'versionCode': 70,
+            'packageName': 'com.ikar.assistant',
+          },
+        };
+      }
+      if (call.method == 'getSecurityCapabilities') {
+        return {
+          'ok': true,
+          'data': {
+            'yaraNativeAvailable': true,
+            'yaraRuleFiles': 1,
+            'notificationListenerEnabled': false,
+            'usageAccessGranted': false,
+            'vpnConsentGranted': false,
+          },
+        };
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
     await tester.pumpWidget(const IkarApp());
     await tester.tap(find.byTooltip('Diagnostic'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Diagnostic Android indisponible'), findsOneWidget);
+
+    expect(find.text('Version Android (API)'), findsOneWidget);
+    expect(find.text('armeabi-v7a'), findsOneWidget);
+    expect(find.text('Moteur YARA natif'), findsOneWidget);
+    expect(find.text('Disponible'), findsOneWidget);
   });
 
   testWidgets('module detail clearly identifies native integration as pending', (tester) async {
