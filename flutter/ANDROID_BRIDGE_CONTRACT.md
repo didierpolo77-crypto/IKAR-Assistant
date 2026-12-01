@@ -1,8 +1,8 @@
 # Flutter ↔ Android bridge contract
 
-Status: design contract only. No native MethodChannel implementation is claimed yet.
+Status: partially implemented. The read-only MethodChannel methods listed in the first integration slice are implemented; scan, quarantine, firewall controls, events, chat, and voice remain pending.
 
-The Flutter application is the only planned user interface. Kotlin remains an implementation layer for Android permissions, services, storage, and native security engines; it must not expose the former Compose screens as a fallback.
+The Flutter application is the only user-facing interface on the migration branch. `MainActivity` is now a `FlutterActivity` and the launcher manifest points to it. Kotlin remains an implementation layer for Android permissions, services, storage, and native security engines; it must not expose the former Compose screens as a fallback.
 
 ## Channel names
 
@@ -17,15 +17,15 @@ The bridge must validate all arguments, return typed errors, and never report a 
 
 ## First integration slice
 
-### Read-only capability and status methods
+### Read-only capability and status methods — implemented in the first slice
 
 - `getDeviceInfo()`: Android SDK, ABI, app version; no personal identifiers.
 - `getSecurityCapabilities()`: YARA library availability, active ruleset metadata, supported scan capabilities.
 - `getFirewallStatus()`: VPN consent, service running state, DNS counters, known limitations.
 - `getNotificationAccessStatus()`: whether the user granted Notification Listener access.
-- `getUsageAccessStatus()`: whether Usage Access is granted.
+- `getUsageAccessStatus()`: whether Usage Access is granted.\n\nThese calls use the envelope documented above. Flutter's Diagnostic page displays device and security capability results; other module routes are not yet connected.
 
-### User-initiated operations
+### User-initiated operations — pending
 
 - `scanDocument({uri, enrichOnline})`: scan only a Storage Access Framework URI selected or authorized by the user; return SHA-256, engine names, verdict, and limitations.
 - `listQuarantine()`: return metadata only.
@@ -33,7 +33,7 @@ The bridge must validate all arguments, return typed errors, and never report a 
 - `restoreQuarantine({id, destinationTreeUri})`: restore through a user-selected SAF destination and verify the restored digest.
 - `queryRecentAppNetworkUsage({days})`: return Android UsageStats-derived records only when Usage Access is granted.
 
-### Explicit Android settings / consent
+### Explicit Android settings / consent — settings shortcuts implemented; VPN consent flow pending
 
 - `openNotificationAccessSettings()`
 - `openUsageAccessSettings()`
