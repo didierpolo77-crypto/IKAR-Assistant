@@ -39,4 +39,12 @@ class ArchiveContentInspectorTest {
         val result = ArchiveContentInspector.inspect(ByteArrayInputStream(bytes), bytes.size.toLong())
         assertTrue(result.findings.any { it.contains("inspection récursive non effectuée") })
     }
+    @Test
+    fun detectsExpansionRatioJustAboveOneHundredToOne() {
+        val expanded = ByteArray(10_101) { 0 }
+        val bytes = archive("data.bin", expanded)
+        val result = ArchiveContentInspector.inspect(ByteArrayInputStream(bytes), 101L)
+        assertTrue(result.incompleteReason?.contains("ratio de décompression") == true)
+    }
+
 }
