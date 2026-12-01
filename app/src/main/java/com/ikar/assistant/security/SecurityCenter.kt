@@ -7,6 +7,7 @@ import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -115,8 +116,11 @@ object SecurityCenter {
      * with the previous user-authorized scan; it is not a real-time filesystem monitor.
      */
     fun auditFolder(context: Context, treeUri: Uri): FolderRiskReport {
-        val root = DocumentFile.fromTreeUri(context, treeUri)
-            ?: return FolderRiskReport(0, 0, emptyList(), "Dossier inaccessible.")
+        val root = if (treeUri.scheme == "file") {
+            treeUri.path?.let { DocumentFile.fromFile(File(it)) }
+        } else {
+            DocumentFile.fromTreeUri(context, treeUri)
+        } ?: return FolderRiskReport(0, 0, emptyList(), "Dossier inaccessible.")
         val current = JSONObject()
         val suspicious = mutableListOf<String>()
         var inspected = 0
