@@ -32,7 +32,9 @@ object DownloadedFileScanner {
     private const val MAX_FILES_PER_RUN = 20
     private const val MAX_DEPTH = 8
     private const val SETTLE_DELAY_MS = 90_000L
-    private const val SCANNER_REVISION = "v4"
+    // Incomplete scans are retried periodically instead of being treated as final forever.
+    private const val UNSCANNED_RETRY_DELAY_MS = 6L * 60L * 60L * 1000L
+    private const val SCANNER_REVISION = "v5"
     private const val CLEAN_VERDICT = "Aucun indicateur détecté par les règles locales disponibles"
 
     fun scanTree(context: Context, treeUri: Uri): DownloadScanSummary {
@@ -80,12 +82,16 @@ object DownloadedFileScanner {
                             )
                             return@forEach
                         }
-                        previous == "UNSCANNED:$signature" -> {
-                            unscanned += "$name — analyse précédente incomplète ; ne pas considérer ce fichier comme sûr."
+                        previous == "UNSCANNED:$signature" &&
+                            now - prefs.getLong("attempt:$uriKey", 0L) < UNSCANNED_RETRY_DELAY_MS -> {
+                            unscanned += "$name — analyse incomplète récemment ; nouvelle tentative planifiée. Fichier non vérifié."
                             return@forEach
                         }
                     }
 
+                    // Record the attempt before reading so crashes and provider failures
+                    // cannot make an incomplete file look like a clean, already-processed item.
+                    prefs.edit().putLong("attempt:$uriKey", now).apply()
                     try {
                         val header = ByteArray(16)
                         context.contentResolver.openInputStream(item.uri)?.use { input ->
