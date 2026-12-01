@@ -19,14 +19,6 @@ class IkarApp extends StatelessWidget {
       scaffoldBackgroundColor: bg,
       colorScheme: ColorScheme.fromSeed(seedColor: green, brightness: Brightness.dark),
       useMaterial3: true,
-      cardTheme: CardThemeData(
-        color: panel,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF26352B)),
-        ),
-      ),
     ),
     home: const DashboardPage(),
   );
@@ -122,7 +114,7 @@ class DashboardPage extends StatelessWidget {
     ),
     bottomNavigationBar: NavigationBar(
       backgroundColor: panel,
-      indicatorColor: green.withValues(alpha: 0.18),
+      indicatorColor: green.withOpacity(0.18),
       destinations: const [
         NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Accueil'),
         NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Assistant'),
@@ -147,6 +139,12 @@ class ModuleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
+    color: panel,
+    elevation: 0,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: Color(0xFF26352B)),
+    ),
     child: InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: onTap,
