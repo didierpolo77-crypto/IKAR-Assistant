@@ -55,6 +55,17 @@ void main() {
           },
         };
       }
+      if (call.method == 'getStorageAccessStatus') {
+        return {
+          'ok': true,
+          'data': {
+            'allFilesAccessGranted': false,
+            'permissionName': 'Accès à tous les fichiers',
+            'scope': 'Stockage partagé accessible',
+            'limitations': ['Zones privées Android inaccessibles'],
+          },
+        };
+      }
       if (call.method == 'getDownloadMonitoringStatus') {
         return {
           'ok': true,
@@ -89,6 +100,8 @@ void main() {
     expect(find.text('armeabi-v7a'), findsOneWidget);
     expect(find.text('Moteur YARA natif'), findsOneWidget);
     expect(find.text('Disponible'), findsOneWidget);
+    expect(find.text('ACCÈS AU STOCKAGE'), findsOneWidget);
+    expect(find.text('Autoriser l’accès étendu au stockage'), findsOneWidget);
     expect(find.text('ÉTAT DU PARE-FEU DNS'), findsOneWidget);
     expect(find.text('Configurer l’accès aux notifications'), findsOneWidget);
   });
