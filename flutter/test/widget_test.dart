@@ -8,17 +8,23 @@ void main() {
     expect(find.text('IKAR'), findsOneWidget);
     expect(find.text('Modules de protection'), findsOneWidget);
     expect(find.text('Antivirus local'), findsOneWidget);
-    await tester.ensureVisible(find.text('Pare-feu'));
-    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Pare-feu'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Pare-feu'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Web Shield'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Web Shield'), findsOneWidget);
     expect(find.textContaining('Aucun statut'), findsOneWidget);
   });
 
   testWidgets('module detail clearly identifies native integration as pending', (tester) async {
     await tester.pumpWidget(const IkarApp());
-    await tester.ensureVisible(find.text('Antivirus local'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Antivirus local'));
     await tester.pumpAndSettle();
 
