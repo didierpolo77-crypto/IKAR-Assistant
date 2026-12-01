@@ -67,7 +67,7 @@ jobs:
       - name: Configure Flutter SDK path for Gradle
         run: echo "flutter.sdk=$FLUTTER_ROOT" > local.properties
       - name: Run unit tests
-        run: gradle clean testDebugUnitTest --no-daemon --no-build-cache
+        run: gradle clean testDebugUnitTest --no-daemon --no-build-cache --stacktrace
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --no-build-cache
       - name: Verify APK and ARMv7 ABI presence
