@@ -18,7 +18,8 @@ pluginManagement {
 }
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    // Pin Kotlin to 2.2.20, the supported KGP line for AGP 8.11.1 and Gradle 8.14.
+    // Keep AGP and KGP in the same settings plugin classloader.
+    id("com.android.application") version "8.11.1" apply false
     id("org.jetbrains.kotlin.android") version "2.2.20" apply false
 }
 dependencyResolutionManagement {
