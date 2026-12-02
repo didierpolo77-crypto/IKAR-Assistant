@@ -66,6 +66,12 @@ jobs:
           gradle-version: "8.14.3"
       - name: Configure Flutter SDK path for Gradle
         run: echo "flutter.sdk=$FLUTTER_ROOT" > local.properties
+      - name: Diagnose Android Gradle plugin configuration
+        run: |
+          gradle --version
+          echo "Android Gradle Plugin: 8.11.1"
+          echo "Kotlin Gradle Plugin: 2.2.20"
+          echo "Flutter SDK: $FLUTTER_ROOT"
       - name: Run unit tests
         run: gradle clean testDebugUnitTest --no-daemon --no-build-cache --stacktrace
       - name: Build debug APK
