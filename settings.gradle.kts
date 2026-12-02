@@ -18,8 +18,8 @@ pluginManagement {
 }
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    // Pin Kotlin explicitly to the stable version compatible with AGP 8.11.x.
-    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+    // Pin Kotlin to 2.2.20, the supported KGP line for AGP 8.11.1 and Gradle 8.14.
+    id("org.jetbrains.kotlin.android") version "2.2.20" apply false
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
