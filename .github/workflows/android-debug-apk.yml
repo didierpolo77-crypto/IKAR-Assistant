@@ -28,7 +28,10 @@ jobs:
       - name: Set up Flutter SDK
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          # Pin Flutter to the 3.41 line: Flutter 3.50 raises the Android
+          # toolchain floor to Gradle 9.3.1 / AGP 9.1.1, while this app's
+          # legacy KAPT + AGP 8.11.1 setup is intentionally kept on Gradle 8.
+          flutter-version: "3.41.5"
           cache: true
       - name: Resolve Flutter dependencies
         working-directory: flutter
