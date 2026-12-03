@@ -118,9 +118,11 @@ class DashboardPage extends StatelessWidget {
       ],
       onDestinationSelected: (index) {
         final labels = ['Accueil', 'Assistant', 'Historique', 'Réglages'];
-        if (index != 0) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${labels[index]} : écran à intégrer dans une prochaine étape.')),
-        );
+        if (index != 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${labels[index]} : écran à intégrer dans une prochaine étape.')),
+          );
+        }
       },
     ),
   );
@@ -198,7 +200,7 @@ class _ModulePageState extends State<ModulePage> {
   }
 
   Future<void> _restore(String id) => _run(() async {
-    final result = await callNative('restoreBackup', {'id': id});
+    await callNative('restoreBackup', {'id': id});
     if (!mounted) return;
     setState(() => message = 'Fichier restauré dans un nouveau document. L’original n’a pas été écrasé.');
     await _loadBackups();
@@ -352,9 +354,11 @@ class DiagnosticPage extends StatelessWidget {
       future: _load(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError || !snapshot.hasData) return const Padding(
-          padding: EdgeInsets.all(20), child: Text('Diagnostic Android indisponible. Vérifie l’installation de l’APK.', style: TextStyle(color: muted)),
-        );
+        if (snapshot.hasError || !snapshot.hasData) {
+          return const Padding(
+            padding: EdgeInsets.all(20), child: Text('Diagnostic Android indisponible. Vérifie l’installation de l’APK.', style: TextStyle(color: muted)),
+          );
+        }
         final d = snapshot.data!;
         final device = d['device'] as Map<String, dynamic>;
         final security = d['security'] as Map<String, dynamic>;
