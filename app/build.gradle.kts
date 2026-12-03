@@ -22,6 +22,12 @@ android {
         versionCode = 70
         versionName = "0.70.0"
         ndk { abiFilters += "armeabi-v7a" }
+        externalNativeBuild {
+            cmake {
+                // YARA and OpenSSL static archives currently exist only for ARMv7.
+                abiFilters += "armeabi-v7a"
+            }
+        }
     }
 
     buildTypes {
