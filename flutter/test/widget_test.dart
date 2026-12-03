@@ -88,12 +88,10 @@ void main() {
   testWidgets('antivirus screen exposes the manual file scan action', (tester) async {
     await tester.pumpWidget(const IkarApp());
 
-    await tester.scrollUntilVisible(
-      find.text('Antivirus local'),
-      220,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Antivirus local'));
+    final antivirusCard = find.text('Antivirus local');
+    await tester.ensureVisible(antivirusCard);
+    await tester.pumpAndSettle();
+    await tester.tap(antivirusCard);
     await tester.pumpAndSettle();
 
     expect(find.text('SHA-256 et moteur YARA'), findsOneWidget);
@@ -115,12 +113,10 @@ void main() {
         .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
 
     await tester.pumpWidget(const IkarApp());
-    await tester.scrollUntilVisible(
-      find.text('Quarantaine'),
-      220,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Quarantaine'));
+    final quarantineCard = find.text('Quarantaine');
+    await tester.ensureVisible(quarantineCard);
+    await tester.pumpAndSettle();
+    await tester.tap(quarantineCard);
     await tester.pumpAndSettle();
 
     expect(find.text('Créer une copie chiffrée d’un fichier'), findsOneWidget);
