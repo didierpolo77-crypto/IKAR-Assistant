@@ -23,7 +23,9 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.2.20" apply false
 }
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    // Flutter's Gradle plugin registers its own Maven repository at project level.
+    // Prefer project repositories and declare Google's/Maven Central explicitly in app/build.gradle.kts.
+    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
     repositories {
         google()
         mavenCentral()
