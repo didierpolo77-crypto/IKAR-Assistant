@@ -113,7 +113,7 @@ class MainActivity : FlutterActivity() {
                         }, backupFileRequestCode)
                     }
                 }
-                "listQuarantine" -> respond(result, listQuarantine())
+                "listQuarantine" -> respond(result, mapOf("items" to listQuarantine()))
                 "restoreBackup" -> {
                     val id = call.argument<String>("id")
                     if (id.isNullOrBlank()) {
@@ -201,7 +201,10 @@ class MainActivity : FlutterActivity() {
         try {
             val intent = Intent(this, IkarDnsFirewallService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-            mainHandler.postDelayed({ respond(result, firewallStatus()) }, 900)
+            mainHandler.postDelayed({
+            val status = firewallStatus()
+            if (pendingActionResult === result) completePending(status) else respond(result, status)
+        }, 900)
         } catch (error: Exception) {
             fail(result, "FIREWALL_START_FAILED", error.localizedMessage ?: "Démarrage du pare-feu impossible.")
         }
