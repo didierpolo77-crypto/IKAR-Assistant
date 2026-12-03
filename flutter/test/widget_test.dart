@@ -1,17 +1,17 @@
-// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ikar_assistant/main.dart';
 
 void main() {
-  testWidgets('dashboard exposes security modules without claiming active protection', (tester) async {
+  testWidgets('dashboard displays real security modules and honest status', (tester) async {
     await tester.pumpWidget(const IkarApp());
 
     expect(find.text('IKAR'), findsOneWidget);
     expect(find.text('Modules de protection'), findsOneWidget);
+    expect(find.text('Commandes réelles des protections'), findsOneWidget);
     expect(find.text('Antivirus local'), findsOneWidget);
-    expect(find.textContaining('Aucun statut « protégé »'), findsOneWidget);
+    expect(find.text('Analyse manuelle disponible'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Pare-feu'),
@@ -27,72 +27,44 @@ void main() {
     expect(find.text('Web Shield'), findsOneWidget);
   });
 
-  testWidgets('diagnostic page renders verified native status responses', (tester) async {
-    tester.view.physicalSize = const Size(800, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
+  testWidgets('diagnostic renders the current Android capability fields', (tester) async {
     const channel = MethodChannel('com.ikar.assistant/native');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'getDeviceInfo') {
-        return {
-          'ok': true,
-          'data': {
-            'androidSdk': 34,
-            'appVersion': '0.70.0',
-            'supportedAbis': ['armeabi-v7a'],
-            'versionCode': 70,
+      switch (call.method) {
+        case 'getDeviceInfo':
+          return {'ok': true, 'data': {
+            'androidSdk': 34, 'appVersion': '0.70.0',
+            'supportedAbis': ['armeabi-v7a'], 'versionCode': 70,
             'packageName': 'com.ikar.assistant',
-          },
-        };
-      }
-      if (call.method == 'getSecurityCapabilities') {
-        return {
-          'ok': true,
-          'data': {
-            'yaraNativeAvailable': true,
-            'yaraRuleFiles': 1,
-            'notificationListenerEnabled': false,
-            'usageAccessGranted': false,
+          }};
+        case 'getSecurityCapabilities':
+          return {'ok': true, 'data': {
+            'yaraNativeAvailable': true, 'yaraRuleFiles': 1,
+            'notificationListenerEnabled': false, 'usageAccessGranted': false,
             'vpnConsentGranted': false,
-          },
-        };
-      }
-      if (call.method == 'getStorageAccessStatus') {
-        return {
-          'ok': true,
-          'data': {
+          }};
+        case 'getFirewallStatus':
+          return {'ok': true, 'data': {
+            'dnsFirewallRunning': false, 'mode': 'IPv4 DNS uniquement',
+            'limitations': ['HTTPS non déchiffré'],
+          }};
+        case 'getDownloadMonitoringStatus':
+          return {'ok': true, 'data': {
+            'enabled': false, 'folderAuthorized': false,
+            'schedule': 'WorkManager — 15 minutes minimum',
+            'scope': 'Dossier partagé autorisé',
+          }};
+        case 'getStorageAccessStatus':
+          return {'ok': true, 'data': {
             'allFilesAccessGranted': false,
             'permissionName': 'Accès à tous les fichiers',
             'scope': 'Stockage partagé accessible',
             'limitations': ['Zones privées Android inaccessibles'],
-          },
-        };
+          }};
+        default:
+          return null;
       }
-      if (call.method == 'getDownloadMonitoringStatus') {
-        return {
-          'ok': true,
-          'data': {
-            'enabled': false,
-            'folderAuthorized': false,
-            'schedule': 'WorkManager — 15 minutes minimum',
-            'scope': 'Dossier partagé autorisé',
-          },
-        };
-      }
-      if (call.method == 'getFirewallStatus') {
-        return {
-          'ok': true,
-          'data': {
-            'dnsFirewallRunning': false,
-            'mode': 'IPv4 DNS uniquement',
-            'limitations': ['HTTPS non déchiffré'],
-          },
-        };
-      }
-      return null;
     });
     addTearDown(() => TestDefaultBinaryMessengerBinding.instance
         .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
@@ -101,32 +73,48 @@ void main() {
     await tester.tap(find.byTooltip('Diagnostic'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Version Android (API)'), findsOneWidget);
+    expect(find.text('Diagnostic IKAR'), findsOneWidget);
+    expect(find.text('Android API'), findsOneWidget);
+    expect(find.text('34'), findsOneWidget);
+    expect(find.text('Version IKAR'), findsOneWidget);
     expect(find.text('armeabi-v7a'), findsOneWidget);
-    expect(find.text('Moteur YARA natif'), findsOneWidget);
+    expect(find.text('YARA natif'), findsOneWidget);
     expect(find.text('Disponible'), findsOneWidget);
-    expect(find.text('ACCÈS AU STOCKAGE'), findsOneWidget);
     expect(find.text('Autoriser l’accès étendu au stockage'), findsOneWidget);
-    expect(find.text('ÉTAT DU PARE-FEU DNS'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Configurer l’accès aux notifications'),
-      250,
-      scrollable: find.byType(Scrollable).last,
-    );
-    expect(find.text('Configurer l’accès aux notifications'), findsOneWidget);
+    expect(find.text('Configurer les notifications'), findsOneWidget);
   });
 
-  testWidgets('module detail clearly identifies native integration as pending', (tester) async {
-    tester.view.physicalSize = const Size(800, 1200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('antivirus screen exposes the manual file scan action', (tester) async {
     await tester.pumpWidget(const IkarApp());
 
     await tester.tap(find.text('Antivirus local'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('La surveillance automatique des fichiers'), findsOneWidget);
-    expect(find.text('État actuel : À valider'), findsOneWidget);
+    expect(find.text('SHA-256 et moteur YARA'), findsOneWidget);
+    expect(find.textContaining('Sélectionne un fichier'), findsOneWidget);
+    expect(find.text('Choisir un fichier et lancer l’analyse'), findsOneWidget);
+    expect(find.textContaining('ne certifie pas l’absence'), findsOneWidget);
+  });
+
+  testWidgets('quarantine screen explains encrypted-copy behavior and actions', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'listQuarantine') {
+        return {'ok': true, 'data': {'items': <dynamic>[]} };
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const IkarApp());
+    await tester.tap(find.text('Quarantaine'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Créer une copie chiffrée d’un fichier'), findsOneWidget);
+    expect(find.text('Actualiser la liste'), findsOneWidget);
+    expect(find.textContaining('ne supprime pas automatiquement'), findsOneWidget);
+    expect(find.textContaining('Aucune copie chiffrée trouvée'), findsOneWidget);
   });
 }
