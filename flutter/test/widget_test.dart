@@ -114,7 +114,11 @@ void main() {
 
     await tester.pumpWidget(const IkarApp());
     final quarantineCard = find.text('Quarantaine');
-    await tester.ensureVisible(quarantineCard);
+    await tester.scrollUntilVisible(
+      quarantineCard,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(quarantineCard);
     await tester.pumpAndSettle();
