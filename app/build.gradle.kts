@@ -5,6 +5,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Keep Android dependencies available while allowing Flutter's plugin repository.
+repositories {
+    google()
+    mavenCentral()
+}
+
 android {
     namespace = "com.ikar.assistant"
     compileSdk = 35
