@@ -36,6 +36,12 @@ jobs:
       - name: Resolve Flutter dependencies
         working-directory: flutter
         run: flutter pub get
+      - name: Analyze Flutter source
+        working-directory: flutter
+        run: flutter analyze
+      - name: Run Flutter widget tests
+        working-directory: flutter
+        run: flutter test
       - name: Install native YARA build dependencies
         run: |
           sudo apt-get update
