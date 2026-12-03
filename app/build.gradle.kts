@@ -28,9 +28,13 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // Resource shrinking requires code shrinking; keep both disabled for debug.
+            isShrinkResources = false
         }
         release {
             isMinifyEnabled = false
+            // No resource shrinking until R8 code shrinking is deliberately enabled.
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
