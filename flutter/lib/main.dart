@@ -1,5 +1,3 @@
-// Keep the stable Flutter Material library as the UI foundation while the SDK
-// transitions its umbrella import to the separately packaged material_ui API.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,10 +8,10 @@ const bg = Color(0xFF080D0B);
 const panel = Color(0xFF111A15);
 const green = Color(0xFF45E078);
 const muted = Color(0xFF9AA99F);
+const native = MethodChannel('com.ikar.assistant/native');
 
 class IkarApp extends StatelessWidget {
   const IkarApp({super.key});
-
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'IKAR Assistant',
@@ -30,92 +28,85 @@ class IkarApp extends StatelessWidget {
 
 class SecurityModule {
   const SecurityModule(this.title, this.description, this.icon, this.status);
-  final String title;
-  final String description;
+  final String title, description, status;
   final IconData icon;
-  final String status;
 }
 
 const modules = <SecurityModule>[
-  SecurityModule('Antivirus local', 'SHA-256 et moteur YARA', Icons.shield_outlined, 'À valider'),
-  SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'À valider'),
-  SecurityModule('Quarantaine', 'Chiffrement et restauration', Icons.lock_outline, 'En test'),
-  SecurityModule('Pare-feu', 'Contrôle réseau Android', Icons.public, 'À connecter'),
-  SecurityModule('Web Shield', 'Protection du navigateur IKAR', Icons.travel_explore, 'À valider'),
-  SecurityModule('Confidentialité', 'Réduction du pistage', Icons.visibility_off_outlined, 'Planifié'),
-  SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'À valider'),
-  SecurityModule('Assistant IA', 'Conversation et tâches', Icons.auto_awesome, 'À connecter'),
+  SecurityModule('Antivirus local', 'SHA-256 et moteur YARA', Icons.shield_outlined, 'Analyse manuelle disponible'),
+  SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Autorisation requise'),
+  SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local'),
+  SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté jusqu’à activation'),
+  SecurityModule('Web Shield', 'Navigation IKAR protégée', Icons.travel_explore, 'Navigation intégrée'),
+  SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Réglages du navigateur'),
+  SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'Autorisation Android requise'),
+  SecurityModule('Assistant IA', 'Conversation et tâches', Icons.auto_awesome, 'Connexion à finaliser'),
 ];
+
+Future<Map<String, dynamic>> callNative(String method, [Map<String, dynamic>? args]) async {
+  final envelope = await native.invokeMapMethod<String, dynamic>(method, args);
+  if (envelope == null) throw Exception('Android n’a retourné aucune réponse.');
+  if (envelope['ok'] != true) {
+    final error = Map<String, dynamic>.from(envelope['error'] as Map? ?? {});
+    throw Exception(error['message'] ?? error['code'] ?? 'Action Android impossible.');
+  }
+  return Map<String, dynamic>.from(envelope['data'] as Map? ?? {});
+}
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
-
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       backgroundColor: bg,
       title: const Row(children: [
-        Icon(Icons.security, color: green),
-        SizedBox(width: 10),
+        Icon(Icons.security, color: green), SizedBox(width: 10),
         Text('IKAR', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 2)),
         SizedBox(width: 8),
         Text('ASSISTANT', style: TextStyle(color: muted, fontSize: 11, letterSpacing: 1.2)),
       ]),
-      actions: [
-        IconButton(
-          tooltip: 'Diagnostic',
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DiagnosticPage())),
-          icon: const Icon(Icons.monitor_heart_outlined),
-        ),
-      ],
+      actions: [IconButton(
+        tooltip: 'Diagnostic',
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DiagnosticPage())),
+        icon: const Icon(Icons.monitor_heart_outlined),
+      )],
     ),
-    body: SafeArea(
-      child: CustomScrollView(slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          sliver: SliverToBoxAdapter(
-            child: Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                gradient: const LinearGradient(colors: [Color(0xFF183D27), Color(0xFF102018)]),
-                border: Border.all(color: const Color(0xFF2C6942)),
-              ),
-              child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('CENTRE DE SÉCURITÉ', style: TextStyle(color: green, fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.bold)),
-                SizedBox(height: 10),
-                Text('Votre téléphone,\nsous surveillance.', style: TextStyle(fontSize: 24, height: 1.15, fontWeight: FontWeight.w800)),
-                SizedBox(height: 10),
-                Text('Validation des modules en cours. Aucun statut « protégé » sans vérification réelle.', style: TextStyle(color: Color(0xFFC2D3C7), height: 1.4)),
-              ]),
-            ),
+    body: SafeArea(child: CustomScrollView(slivers: [
+      SliverPadding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), sliver: SliverToBoxAdapter(
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: const LinearGradient(colors: [Color(0xFF183D27), Color(0xFF102018)]),
+            border: Border.all(color: const Color(0xFF2C6942)),
           ),
+          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('CENTRE DE SÉCURITÉ', style: TextStyle(color: green, fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.bold)),
+            SizedBox(height: 10),
+            Text('Commandes réelles des protections', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            SizedBox(height: 8),
+            Text('Chaque module indique ses capacités et ses limites. Une protection n’est annoncée active qu’après confirmation Android.', style: TextStyle(color: Color(0xFFC2D3C7), height: 1.4)),
+          ]),
         ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          sliver: SliverToBoxAdapter(
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('Modules de protection', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              Text('${modules.length} modules', style: const TextStyle(color: muted, fontSize: 12)),
-            ]),
-          ),
+      )),
+      SliverPadding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), sliver: SliverToBoxAdapter(
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('Modules de protection', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Text('${modules.length} modules', style: const TextStyle(color: muted, fontSize: 12)),
+        ]),
+      )),
+      SliverPadding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), sliver: SliverGrid(
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final module = modules[index];
+          return ModuleCard(module: module, onTap: () => Navigator.push(
+            context, MaterialPageRoute(builder: (_) => ModulePage(module: module)),
+          ));
+        }, childCount: modules.length),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.05,
         ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          sliver: SliverGrid(
-            delegate: SliverChildBuilderDelegate((context, index) {
-              final module = modules[index];
-              return ModuleCard(module: module, onTap: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => ModulePage(module: module)),
-              ));
-            }, childCount: modules.length),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.05,
-            ),
-          ),
-        ),
-      ]),
-    ),
+      )),
+    ])),
     bottomNavigationBar: NavigationBar(
       backgroundColor: panel,
       indicatorColor: green.withValues(alpha: 0.18),
@@ -126,11 +117,10 @@ class DashboardPage extends StatelessWidget {
         NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Réglages'),
       ],
       onDestinationSelected: (index) {
-        if (index != 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Écran en cours de migration : aucune fonction simulée n’est activée.')),
-          );
-        }
+        final labels = ['Accueil', 'Assistant', 'Historique', 'Réglages'];
+        if (index != 0) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${labels[index]} : écran à intégrer dans une prochaine étape.')),
+        );
       },
     ),
   );
@@ -140,232 +130,268 @@ class ModuleCard extends StatelessWidget {
   const ModuleCard({super.key, required this.module, required this.onTap});
   final SecurityModule module;
   final VoidCallback onTap;
-
   @override
   Widget build(BuildContext context) => Card(
-    color: panel,
-    elevation: 0,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFF26352B)),
-    ),
+    color: panel, elevation: 0,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF26352B))),
     child: InkWell(
-      borderRadius: BorderRadius.circular(18),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(module.icon, color: green, size: 27),
-          const Spacer(),
-          Text(module.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 5),
-          Text(module.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: muted, fontSize: 11)),
-          const SizedBox(height: 9),
-          Text(module.status.toUpperCase(), style: const TextStyle(color: green, fontSize: 9, fontWeight: FontWeight.w800)),
-        ]),
-      ),
+      borderRadius: BorderRadius.circular(18), onTap: onTap,
+      child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(module.icon, color: green, size: 27), const Spacer(),
+        Text(module.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        const SizedBox(height: 5),
+        Text(module.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: muted, fontSize: 11)),
+        const SizedBox(height: 9),
+        Text(module.status.toUpperCase(), style: const TextStyle(color: green, fontSize: 9, fontWeight: FontWeight.w800)),
+      ])),
     ),
   );
 }
 
-class ModulePage extends StatelessWidget {
+class ModulePage extends StatefulWidget {
   const ModulePage({super.key, required this.module});
   final SecurityModule module;
+  @override
+  State<ModulePage> createState() => _ModulePageState();
+}
 
-  static const _native = MethodChannel('com.ikar.assistant/native');
+class _ModulePageState extends State<ModulePage> {
+  bool busy = false;
+  String? message;
+  Map<String, dynamic>? scanReport;
+  Map<String, dynamic>? firewall;
+  List<Map<String, dynamic>> backups = [];
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(module.title)),
-    body: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(module.icon, color: green, size: 42),
-        const SizedBox(height: 16),
-        Text(module.description, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 12),
-        const Text('La surveillance automatique des fichiers nécessite une autorisation initiale du dossier partagé. IKAR analyse ensuite ce dossier en arrière-plan, dans les limites d’Android.', style: TextStyle(color: muted, height: 1.5)),
-        const SizedBox(height: 18),
-        Text('État actuel : ${module.status}', style: const TextStyle(color: green, fontWeight: FontWeight.bold)),
-        if (module.title == 'Téléchargements') ...[
+  void initState() {
+    super.initState();
+    if (widget.module.title == 'Quarantaine') _loadBackups();
+    if (widget.module.title == 'Pare-feu') _loadFirewall();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() { busy = true; message = null; });
+    try { await action(); }
+    catch (error) { if (mounted) setState(() => message = error.toString().replaceFirst('Exception: ', '')); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<void> _scan() => _run(() async {
+    final result = await callNative('scanSelectedFile');
+    if (!mounted) return;
+    setState(() { scanReport = result; message = 'Analyse terminée. Le résultat décrit uniquement le fichier sélectionné.'; });
+  });
+
+  Future<void> _backup() => _run(() async {
+    final result = await callNative('backupSelectedFile');
+    if (!mounted) return;
+    setState(() => message = 'Copie chiffrée créée : ${result['name']} (${result['sizeBytes']} octets). Le fichier original est conservé.');
+    await _loadBackups();
+  });
+
+  Future<void> _loadBackups() async {
+    try {
+      final result = await callNative('listQuarantine');
+      if (!mounted) return;
+      setState(() => backups = (result['items'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList());
+    } catch (error) { if (mounted) setState(() => message = error.toString()); }
+  }
+
+  Future<void> _restore(String id) => _run(() async {
+    final result = await callNative('restoreBackup', {'id': id});
+    if (!mounted) return;
+    setState(() => message = 'Fichier restauré dans un nouveau document. L’original n’a pas été écrasé.');
+    await _loadBackups();
+  });
+
+  Future<void> _loadFirewall() async {
+    try {
+      final result = await callNative('getFirewallStatus');
+      if (mounted) setState(() => firewall = result);
+    } catch (error) { if (mounted) setState(() => message = error.toString()); }
+  }
+
+  Future<void> _firewall(bool start) => _run(() async {
+    final result = await callNative(start ? 'startFirewall' : 'stopFirewall');
+    if (!mounted) return;
+    setState(() {
+      firewall = result;
+      message = result['dnsFirewallRunning'] == true
+        ? 'Filtrage DNS IPv4 confirmé actif par Android.'
+        : start ? 'Le service n’a pas confirmé son démarrage.' : 'Pare-feu arrêté.';
+    });
+  });
+
+  Widget _action(String label, IconData icon, VoidCallback? onPressed) => SizedBox(
+    width: double.infinity,
+    child: FilledButton.icon(
+      onPressed: busy ? null : onPressed,
+      icon: Icon(icon), label: Text(label),
+    ),
+  );
+
+  Widget _notice(String text) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Text(text, style: const TextStyle(color: muted, height: 1.45)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.module.title;
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        Icon(widget.module.icon, color: green, size: 44),
+        const SizedBox(height: 14),
+        Text(widget.module.description, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        if (busy) const LinearProgressIndicator(),
+        if (message != null) Card(color: panel, child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(message!, style: const TextStyle(height: 1.4)),
+        )),
+        if (title == 'Antivirus local') ...[
+          _notice('Sélectionne un fichier. IKAR calcule son SHA-256 et lance les règles YARA locales disponibles. Cette analyse ne certifie pas l’absence de toute menace.'),
+          const SizedBox(height: 18),
+          _action('Choisir un fichier et lancer l’analyse', Icons.search, _scan),
+          if (scanReport != null) ...[
+            const SizedBox(height: 18),
+            const Text('RAPPORT D’ANALYSE', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+            _detail('Fichier', '${scanReport!['fileName']}'),
+            _detail('Verdict', '${scanReport!['verdict']}'),
+            _detail('SHA-256', '${scanReport!['sha256']}'),
+            _detail('Taille', '${scanReport!['sizeBytes']} octets'),
+            _detail('Moteurs', (scanReport!['engines'] as List? ?? []).join(', ')),
+            const SizedBox(height: 8),
+            ...((scanReport!['indicators'] as List? ?? []).map((e) => _notice('• $e'))),
+          ],
+        ] else if (title == 'Téléchargements') ...[
+          _notice('Choisis le dossier Téléchargements dans le sélecteur Android. IKAR analysera les fichiers autorisés en arrière-plan, après leur téléchargement. Ce n’est pas un blocage avant téléchargement.'),
+          const SizedBox(height: 18),
+          _action('Autoriser le dossier Téléchargements', Icons.folder_open, () => _run(() async {
+            await native.invokeMethod('chooseDownloadFolder');
+            if (mounted) setState(() => message = 'Sélectionne le dossier Téléchargements. La planification démarre après autorisation.');
+          })),
+        ] else if (title == 'Quarantaine') ...[
+          _notice('Le coffre conserve des copies chiffrées AES-GCM dans l’espace privé IKAR. Il ne supprime pas automatiquement le fichier original. La restauration crée un nouveau fichier.'),
+          const SizedBox(height: 14),
+          _action('Créer une copie chiffrée d’un fichier', Icons.lock, _backup),
           const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              icon: const Icon(Icons.folder_open),
-              label: const Text('Autoriser le dossier Téléchargements'),
-              onPressed: () async {
-                try {
-                  await _native.invokeMethod<void>('chooseDownloadFolder');
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Choisis le dossier Téléchargements dans Android pour activer la surveillance automatique.')),
-                    );
-                  }
-                } on PlatformException catch (error) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Impossible d’ouvrir le sélecteur : ${error.message ?? error.code}')),
-                    );
-                  }
-                }
-              },
+          const Text('COPIES PROTÉGÉES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          _action('Actualiser la liste', Icons.refresh, _loadBackups),
+          if (backups.isEmpty) _notice('Aucune copie chiffrée trouvée dans le coffre.')
+          else ...backups.map((item) => Card(color: panel, child: ListTile(
+            title: Text('${item['name'] ?? 'Sauvegarde'}'),
+            subtitle: Text('${item['storedBytes']} octets · ${item['id']}'),
+            trailing: IconButton(
+              tooltip: 'Restaurer dans un nouveau fichier',
+              icon: const Icon(Icons.restore, color: green),
+              onPressed: busy ? null : () => _restore('${item['id']}'),
             ),
-          ),
+          ))),
+        ] else if (title == 'Pare-feu') ...[
+          _notice('Ce module filtre uniquement le DNS IPv4 envoyé au tunnel IKAR. Il ne filtre pas le HTTPS, le DNS IPv6, DoH/DoT ou toutes les connexions par application. Android demandera ton autorisation VPN.'),
+          const SizedBox(height: 16),
+          _detail('État', firewall?['dnsFirewallRunning'] == true ? 'Actif (DNS IPv4)' : 'Arrêté'),
+          _detail('Domaines bloqués', '${firewall?['blockedCount'] ?? 0}'),
+          _detail('Requêtes autorisées', '${firewall?['allowedCount'] ?? 0}'),
+          _detail('Erreurs DNS', '${firewall?['errorCount'] ?? 0}'),
+          _detail('Dernier domaine', '${firewall?['lastDomain'] ?? 'Aucun'}'),
+          const SizedBox(height: 12),
+          _action('Démarrer le filtrage DNS', Icons.play_arrow, () => _firewall(true)),
+          const SizedBox(height: 8),
+          _action('Arrêter le pare-feu', Icons.stop, () => _firewall(false)),
+          TextButton.icon(onPressed: _loadFirewall, icon: const Icon(Icons.refresh), label: const Text('Actualiser l’état')),
+          ...((firewall?['limitations'] as List? ?? []).map((e) => _notice('• $e'))),
+        ] else if (title == 'Web Shield' || title == 'Confidentialité') ...[
+          _notice(title == 'Web Shield'
+            ? 'Ouvre le navigateur intégré IKAR. Safe Browsing Android et les contrôles locaux s’appliquent uniquement à cette navigation, pas à Chrome ou aux autres applications.'
+            : 'Le mode confidentialité du navigateur bloque les pisteurs connus et les cookies tiers dans le navigateur IKAR. Il ne masque pas ton adresse IP.'),
+          const SizedBox(height: 18),
+          _action('Ouvrir le navigateur IKAR', Icons.open_in_browser, () => _run(() async {
+            await callNative('openSafeBrowser');
+          })),
+        ] else if (title == 'Notifications') ...[
+          _notice('L’accès aux notifications doit être activé manuellement dans les paramètres Android.'),
+          _action('Ouvrir les paramètres de notifications', Icons.notifications_active, () => _run(() async {
+            await callNative('openNotificationAccessSettings');
+          })),
+        ] else ...[
+          _notice('Ce module n’est pas encore connecté à un service opérationnel dans cette version. Il ne sera pas présenté comme actif.'),
         ],
       ]),
-    ),
+    );
+  }
+
+  Widget _detail(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: Text(label, style: const TextStyle(color: muted))),
+      const SizedBox(width: 12),
+      Expanded(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600))),
+    ]),
   );
 }
 
 class DiagnosticPage extends StatelessWidget {
   const DiagnosticPage({super.key});
-
-  static const _native = MethodChannel('com.ikar.assistant/native');
-
-  Future<Map<String, dynamic>> _loadStatus() async {
-    final deviceEnvelope = await _native.invokeMapMethod<String, dynamic>('getDeviceInfo');
-    final securityEnvelope = await _native.invokeMapMethod<String, dynamic>('getSecurityCapabilities');
-    final firewallEnvelope = await _native.invokeMapMethod<String, dynamic>('getFirewallStatus');
-    final downloadEnvelope = await _native.invokeMapMethod<String, dynamic>('getDownloadMonitoringStatus');
-    final storageEnvelope = await _native.invokeMapMethod<String, dynamic>('getStorageAccessStatus');
-    if (deviceEnvelope?['ok'] != true || securityEnvelope?['ok'] != true || firewallEnvelope?['ok'] != true || downloadEnvelope?['ok'] != true || storageEnvelope?['ok'] != true) {
-      throw PlatformException(
-        code: 'NATIVE_STATUS_UNAVAILABLE',
-        message: 'Android n’a pas fourni un état vérifiable.',
-      );
-    }
-    return {
-      'device': Map<String, dynamic>.from(deviceEnvelope!['data'] as Map),
-      'security': Map<String, dynamic>.from(securityEnvelope!['data'] as Map),
-      'firewall': Map<String, dynamic>.from(firewallEnvelope!['data'] as Map),
-      'downloads': Map<String, dynamic>.from(downloadEnvelope!['data'] as Map),
-      'storage': Map<String, dynamic>.from(storageEnvelope!['data'] as Map),
-    };
+  Future<Map<String, dynamic>> _load() async {
+    final device = await callNative('getDeviceInfo');
+    final security = await callNative('getSecurityCapabilities');
+    final firewall = await callNative('getFirewallStatus');
+    final downloads = await callNative('getDownloadMonitoringStatus');
+    final storage = await callNative('getStorageAccessStatus');
+    return {'device': device, 'security': security, 'firewall': firewall, 'downloads': downloads, 'storage': storage};
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Diagnostic IKAR')),
     body: FutureBuilder<Map<String, dynamic>>(
-      future: _loadStatus(),
+      future: _load(),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError || !snapshot.hasData) {
-          return const Padding(
-            padding: EdgeInsets.all(20),
-            child: Text(
-              'Diagnostic Android indisponible. Ouvre cette page dans l’APK IKAR intégrant Flutter pour lire les capacités réelles du téléphone.',
-              style: TextStyle(color: muted, height: 1.5),
-            ),
-          );
-        }
-        final device = snapshot.data!['device'] as Map<String, dynamic>;
-        final security = snapshot.data!['security'] as Map<String, dynamic>;
-        final firewall = snapshot.data!['firewall'] as Map<String, dynamic>;
-        final downloads = snapshot.data!['downloads'] as Map<String, dynamic>;
-        final storage = snapshot.data!['storage'] as Map<String, dynamic>;
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Text('APPAREIL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            _DiagnosticRow('Version Android (API)', '${device['androidSdk']}'),
-            _DiagnosticRow('Version IKAR', '${device['appVersion']}'),
-            _DiagnosticRow('ABI', (device['supportedAbis'] as List).join(', ')),
-            const SizedBox(height: 20),
-            const Text('CAPACITÉS DE SÉCURITÉ', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            _DiagnosticRow('Moteur YARA natif', security['yaraNativeAvailable'] == true ? 'Disponible' : 'Indisponible'),
-            _DiagnosticRow('Fichiers de règles YARA', '${security['yaraRuleFiles']}'),
-            _DiagnosticRow('Accès aux notifications', security['notificationListenerEnabled'] == true ? 'Autorisé' : 'Non autorisé'),
-            _DiagnosticRow('Accès aux statistiques', security['usageAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
-            _DiagnosticRow('Consentement VPN', security['vpnConsentGranted'] == true ? 'Accordé' : 'Non accordé'),
-            const SizedBox(height: 20),
-            const Text('ACCÈS AU STOCKAGE', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            _DiagnosticRow('Accès à tous les fichiers', storage['allFilesAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
-            Text('${storage['scope']}', style: const TextStyle(color: muted, height: 1.4)),
-            if (storage['limitations'] is List)
-              ...((storage['limitations'] as List).map((item) => Padding(
-                padding: const EdgeInsets.only(top: 5),
-                child: Text('• $item', style: const TextStyle(color: muted, height: 1.35)),
-              ))),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: () async {
-                try {
-                  await _native.invokeMethod('requestAllFilesAccess');
-                } on PlatformException catch (error) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Paramètres de stockage indisponibles : ${error.message ?? error.code}')),
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.folder_open),
-              label: const Text('Autoriser l’accès étendu au stockage'),
-            ),
-            const SizedBox(height: 20),
-            const Text('SURVEILLANCE AUTOMATIQUE DES FICHIERS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            _DiagnosticRow('Dossier autorisé', downloads['folderAuthorized'] == true ? 'Oui' : 'Non'),
-            _DiagnosticRow('Surveillance', downloads['enabled'] == true ? 'Planifiée' : 'En attente d’autorisation'),
-            _DiagnosticRow('Cadence', '${downloads['schedule']}'),
-            const SizedBox(height: 20),
-            const Text('ÉTAT DU PARE-FEU DNS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            _DiagnosticRow('Tunnel DNS', firewall['dnsFirewallRunning'] == true ? 'Déclaré actif' : 'Arrêté'),
-            _DiagnosticRow('Mode', '${firewall['mode'] ?? 'Inconnu'}'),
-            if (firewall['limitations'] is List)
-              ...((firewall['limitations'] as List).map((item) => Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text('• $item', style: const TextStyle(color: muted, height: 1.35)),
-              ))),
-            const SizedBox(height: 20),
-            const Text('AUTORISATIONS ANDROID', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: () async { await _native.invokeMethod('openNotificationAccessSettings'); },
-              icon: const Icon(Icons.notifications_active_outlined),
-              label: const Text('Configurer l’accès aux notifications'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () async { await _native.invokeMethod('openUsageAccessSettings'); },
-              icon: const Icon(Icons.query_stats),
-              label: const Text('Configurer l’accès aux statistiques'),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Ces informations décrivent les capacités et autorisations détectées. Elles ne signifient pas que toutes les protections sont actives. Le statut du tunnel doit être confirmé par le service Android.',
-              style: TextStyle(color: muted, height: 1.5),
-            ),
-          ],
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError || !snapshot.hasData) return const Padding(
+          padding: EdgeInsets.all(20), child: Text('Diagnostic Android indisponible. Vérifie l’installation de l’APK.', style: TextStyle(color: muted)),
         );
+        final d = snapshot.data!;
+        final device = d['device'] as Map<String, dynamic>;
+        final security = d['security'] as Map<String, dynamic>;
+        final firewall = d['firewall'] as Map<String, dynamic>;
+        final downloads = d['downloads'] as Map<String, dynamic>;
+        final storage = d['storage'] as Map<String, dynamic>;
+        return ListView(padding: const EdgeInsets.all(20), children: [
+          const Text('APPAREIL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('Android API', '${device['androidSdk']}'),
+          _row('Version IKAR', '${device['appVersion']}'),
+          _row('ABI', (device['supportedAbis'] as List).join(', ')),
+          const SizedBox(height: 16),
+          const Text('MOTEURS ET AUTORISATIONS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('YARA natif', security['yaraNativeAvailable'] == true ? 'Disponible' : 'Indisponible'),
+          _row('Fichiers de règles YARA', '${security['yaraRuleFiles']}'),
+          _row('Notifications', security['notificationListenerEnabled'] == true ? 'Autorisées' : 'Non autorisées'),
+          _row('Statistiques d’utilisation', security['usageAccessGranted'] == true ? 'Autorisées' : 'Non autorisées'),
+          _row('Accès étendu au stockage', storage['allFilesAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
+          _row('Dossier téléchargements', downloads['enabled'] == true ? 'Surveillance planifiée' : 'Non configuré'),
+          _row('Pare-feu DNS', firewall['dnsFirewallRunning'] == true ? 'Actif' : 'Arrêté'),
+          const SizedBox(height: 12),
+          FilledButton.icon(onPressed: () async { await native.invokeMethod('requestAllFilesAccess'); }, icon: const Icon(Icons.folder_open), label: const Text('Autoriser l’accès étendu au stockage')),
+          FilledButton.icon(onPressed: () async { await native.invokeMethod('openNotificationAccessSettings'); }, icon: const Icon(Icons.notifications), label: const Text('Configurer les notifications')),
+          FilledButton.icon(onPressed: () async { await native.invokeMethod('openUsageAccessSettings'); }, icon: const Icon(Icons.query_stats), label: const Text('Configurer les statistiques')),
+          const SizedBox(height: 16),
+          const Text('Les autorisations et états techniques ne garantissent pas une protection complète du téléphone. Les limites Android sont conservées.', style: TextStyle(color: muted, height: 1.4)),
+        ]);
       },
     ),
   );
-}
 
-class _DiagnosticRow extends StatelessWidget {
-  const _DiagnosticRow(this.label, this.value);
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Padding(
+  Widget _row(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(child: Text(label, style: const TextStyle(color: muted))),
-        const SizedBox(width: 12),
-        Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600))),
-      ],
-    ),
+    child: Row(children: [
+      Expanded(child: Text(label, style: const TextStyle(color: muted))),
+      const SizedBox(width: 12),
+      Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600))),
+    ]),
   );
 }
