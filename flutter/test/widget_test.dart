@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +12,7 @@ void main() {
     expect(find.text('Modules de protection'), findsOneWidget);
     expect(find.text('Commandes réelles des protections'), findsOneWidget);
     expect(find.text('Antivirus local'), findsOneWidget);
-    expect(find.text('Analyse manuelle disponible'), findsOneWidget);
+    expect(find.text('ANALYSE MANUELLE DISPONIBLE'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Pare-feu'),
@@ -87,6 +88,11 @@ void main() {
   testWidgets('antivirus screen exposes the manual file scan action', (tester) async {
     await tester.pumpWidget(const IkarApp());
 
+    await tester.scrollUntilVisible(
+      find.text('Antivirus local'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Antivirus local'));
     await tester.pumpAndSettle();
 
@@ -109,6 +115,11 @@ void main() {
         .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
 
     await tester.pumpWidget(const IkarApp());
+    await tester.scrollUntilVisible(
+      find.text('Quarantaine'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Quarantaine'));
     await tester.pumpAndSettle();
 
