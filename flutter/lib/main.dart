@@ -164,6 +164,7 @@ class _ModulePageState extends State<ModulePage> {
   Map<String, dynamic>? firewall;
   Map<String, dynamic>? firewallDashboard;
   List<Map<String, dynamic>> backups = [];
+  List<Map<String, dynamic>> firewallRules = [];
 
   @override
   void initState() {
@@ -210,10 +211,13 @@ class _ModulePageState extends State<ModulePage> {
   Future<void> _loadFirewall() async {
     try {
       final result = await callNative('getFirewallDashboard');
+      final rulesResult = await callNative('getFirewallRules');
       if (!mounted) return;
       setState(() {
         firewallDashboard = result;
         firewall = Map<String, dynamic>.from(result['status'] as Map? ?? {});
+        firewallRules = (rulesResult['rules'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
       });
     } catch (error) { if (mounted) setState(() => message = error.toString()); }
   }
@@ -237,9 +241,100 @@ class _ModulePageState extends State<ModulePage> {
     setState(() {
       firewall = result;
       message = result['dnsFirewallRunning'] == true
-        ? 'Filtrage DNS IPv4 confirmé actif par Android.'
-        : start ? 'Le service n’a pas confirmé son démarrage.' : 'Pare-feu arrêté.';
+        ? 'Pare-feu réseau confirmé actif : ${result['mode'] ?? 'mode inconnu'}.'
+        : start ? 'Le service n’a pas confirmé son démarrage : ${result['lastError'] ?? 'consulte le diagnostic Android'}.'
+        : 'Pare-feu arrêté.';
     });
+    await _loadFirewall();
+  });
+
+  Future<void> _addFirewallRule() async {
+    final targetController = TextEditingController();
+    final reasonController = TextEditingController();
+    String targetType = 'packageName';
+    String action = 'BLOCK';
+    String protocol = 'ANY';
+    final draft = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Nouvelle règle réseau'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+              value: targetType,
+              decoration: const InputDecoration(labelText: 'Cible'),
+              items: const [
+                DropdownMenuItem(value: 'packageName', child: Text('Application (package)')),
+                DropdownMenuItem(value: 'domain', child: Text('Domaine')),
+              ],
+              onChanged: (value) => setDialogState(() => targetType = value ?? 'packageName'),
+            ),
+            TextField(controller: targetController, decoration: InputDecoration(
+              labelText: targetType == 'domain' ? 'exemple.com' : 'com.exemple.application',
+            )),
+            DropdownButtonFormField<String>(
+              value: action,
+              decoration: const InputDecoration(labelText: 'Décision'),
+              items: const [
+                DropdownMenuItem(value: 'BLOCK', child: Text('Bloquer')),
+                DropdownMenuItem(value: 'ALLOW', child: Text('Autoriser')),
+                DropdownMenuItem(value: 'LOG_ONLY', child: Text('Surveiller seulement')),
+              ],
+              onChanged: (value) => setDialogState(() => action = value ?? 'BLOCK'),
+            ),
+            DropdownButtonFormField<String>(
+              value: protocol,
+              decoration: const InputDecoration(labelText: 'Protocole'),
+              items: const [
+                DropdownMenuItem(value: 'ANY', child: Text('TCP + UDP')),
+                DropdownMenuItem(value: 'TCP', child: Text('TCP')),
+                DropdownMenuItem(value: 'UDP', child: Text('UDP')),
+              ],
+              onChanged: (value) => setDialogState(() => protocol = value ?? 'ANY'),
+            ),
+            TextField(controller: reasonController, decoration: const InputDecoration(labelText: 'Motif (facultatif)')),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
+            FilledButton(
+              onPressed: () {
+                if (targetController.text.trim().isEmpty) return;
+                Navigator.pop(dialogContext, {
+                  'targetType': targetType, 'target': targetController.text.trim(),
+                  'action': action, 'protocol': protocol, 'reason': reasonController.text.trim(),
+                });
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (draft == null) {
+      targetController.dispose();
+      reasonController.dispose();
+      return;
+    }
+    await _run(() async {
+      final rule = <String, dynamic>{
+        'id': 'user-${DateTime.now().microsecondsSinceEpoch}',
+        'action': draft['action'],
+        'protocol': draft['protocol'],
+        'reason': draft['reason'],
+        draft['targetType']!: draft['target'],
+      };
+      await callNative('saveFirewallRule', {'rule': rule});
+      await _loadFirewall();
+      if (mounted) setState(() => message = 'Règle enregistrée localement et publiée au moteur de politique.');
+    });
+    targetController.dispose();
+    reasonController.dispose();
+  }
+
+  Future<void> _removeFirewallRule(String id) => _run(() async {
+    await callNative('removeFirewallRule', {'id': id});
+    await _loadFirewall();
+    if (mounted) setState(() => message = 'Règle supprimée.');
   });
 
   Widget _action(String label, IconData icon, VoidCallback? onPressed) => SizedBox(
@@ -313,7 +408,9 @@ class _ModulePageState extends State<ModulePage> {
         ] else if (title == 'Pare-feu') ...[
           _notice('Le tableau distingue les flux originaux observés par le moteur natif et les statistiques Android par application. Les applications observées récemment ne sont pas nécessairement des connexions encore actives.'),
           const SizedBox(height: 16),
-          _detail('État DNS IPv4', firewall?['dnsFirewallRunning'] == true ? 'Actif' : 'Arrêté'),
+          _detail('État du pare-feu réseau', firewall?['dnsFirewallRunning'] == true ? 'Actif' : 'Arrêté'),
+          _detail('Mode', '${firewall?['mode'] ?? 'Arrêté'}'),
+          if ((firewall?['lastError'] as String? ?? '').isNotEmpty) _notice('Erreur : ${firewall?['lastError']}'),
           _detail('PolicyGate natif', firewallDashboard?['policyGateInstalled'] == true ? 'Installé' : 'Non installé'),
           _detail('Tunnel Hev', firewallDashboard?['hevTunnelRunning'] == true ? 'En fonctionnement' : 'Arrêté'),
           _notice('Les événements TCP/UDP ne sont enregistrés que lorsque le tunnel Hev fonctionne et que le PolicyGate est installé.'),
@@ -327,7 +424,7 @@ class _ModulePageState extends State<ModulePage> {
           _detail('Erreurs DNS', '${firewall?['errorCount'] ?? 0}'),
           _detail('Dernier domaine DNS', '${firewall?['lastDomain'] ?? 'Aucun'}'),
           const SizedBox(height: 12),
-          _action('Démarrer le filtrage DNS', Icons.play_arrow, () => _firewall(true)),
+          _action('Démarrer le pare-feu réseau', Icons.play_arrow, () => _firewall(true)),
           const SizedBox(height: 8),
           _action('Arrêter le pare-feu', Icons.stop, () => _firewall(false)),
           TextButton.icon(onPressed: _loadFirewall, icon: const Icon(Icons.refresh), label: const Text('Actualiser le tableau de bord')),
@@ -336,6 +433,24 @@ class _ModulePageState extends State<ModulePage> {
               await callNative('openUsageAccessSettings');
               if (mounted) setState(() => message = 'Active l’accès aux données d’utilisation pour IKAR, puis actualise.');
             })),
+          const SizedBox(height: 14),
+          Row(children: [
+            const Expanded(child: Text('RÈGLES PERSONNALISÉES', style: TextStyle(color: green, fontWeight: FontWeight.bold))),
+            IconButton(onPressed: busy ? null : _addFirewallRule, icon: const Icon(Icons.add_circle, color: green), tooltip: 'Ajouter une règle'),
+          ]),
+          if (firewallRules.isEmpty)
+            _notice('Aucune règle utilisateur enregistrée. Le comportement par défaut reste autoriser jusqu’à la configuration de règles. Les menaces confirmées gardent la priorité de blocage.')
+          else
+            ...firewallRules.map((rule) => Card(color: panel, child: ListTile(
+              dense: true,
+              title: Text('${rule['action']} · ${rule['packageName'] ?? rule['domain'] ?? rule['ipOrCidr'] ?? 'Cible inconnue'}'),
+              subtitle: Text('${rule['protocol']} · ${rule['reason'] ?? ''}'),
+              trailing: IconButton(
+                tooltip: 'Supprimer la règle',
+                icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                onPressed: busy ? null : () => _removeFirewallRule('${rule['id']}'),
+              ),
+            ))),
           const SizedBox(height: 14),
           const Text('APPLICATIONS OBSERVÉES RÉCEMMENT', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           ...((firewallDashboard?['observedApplications'] as List? ?? const []).map((raw) {
