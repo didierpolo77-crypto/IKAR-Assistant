@@ -85,8 +85,8 @@ object RansomwareRecoveryVault {
 
     private fun safeName(value: String): String =
         value.replace('/', '_')
-            .replace('\\\\', '_')
-            .replace(Regex("[\\\\p{Cntrl}]"), "_")
+            .replace('\\', '_')
+            .replace(Regex("[\\p{Cntrl}]"), "_")
             .take(180)
             .ifBlank { "ikar-restored-file.bin" }
 
