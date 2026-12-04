@@ -2,7 +2,7 @@ name: Build IKAR Assistant Android APK
 
 on:
   push:
-    branches: [ "main", "feature/flutter-dart-migration", "feature/global-protection-and-assistant" ]
+    branches: [ "main", "feature/flutter-dart-migration", "feature/global-protection-and-assistant", "feature/antivirus-quarantine-hardening" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
