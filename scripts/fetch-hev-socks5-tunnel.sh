@@ -8,5 +8,6 @@ mkdir -p app/libs
 curl --fail --location --retry 3 --output "$DEST" "$URL"
 echo "$EXPECTED_SHA256  $DEST" | sha256sum --check --status
 unzip -l "$DEST" | grep -q 'jni/armeabi-v7a/libhev-socks5-tunnel.so'
-unzip -l "$DEST" | grep -q 'hev/htproxy/TProxyService.class'
+unzip -p "$DEST" classes.jar > /tmp/hev-socks5-tunnel-classes.jar
+jar tf /tmp/hev-socks5-tunnel-classes.jar | grep -qx 'hev/htproxy/TProxyService.class'
 echo "HevSocks5Tunnel $VERSION AAR verified for armeabi-v7a."
