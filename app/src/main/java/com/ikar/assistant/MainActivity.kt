@@ -18,6 +18,7 @@ import com.ikar.assistant.ai.OfflineChatEngine
 import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.AppNetworkUsageMonitor
 import com.ikar.assistant.security.FileScanner
+import com.ikar.assistant.security.FirewallTelemetryStore
 import com.ikar.assistant.security.FolderAuditScheduler
 import com.ikar.assistant.security.IkarDnsFirewallService
 import com.ikar.assistant.security.MalwareBazaarStore
@@ -49,6 +50,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NativeYaraEngine.initialize()
+        FirewallTelemetryStore.initialize(this)
         FolderAuditScheduler.enable(this)
         YaraForgeRulesScheduler.enable(this)
         YaraForgeRulesScheduler.updateNow(this)
@@ -89,6 +91,16 @@ class MainActivity : FlutterActivity() {
                 "getDeviceInfo" -> respond(result, deviceInfo())
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getFirewallStatus" -> respond(result, firewallStatus())
+                "getFirewallDashboard" -> io.execute {
+                    try {
+                        val payload = firewallDashboard()
+                        mainHandler.post { respond(result, payload) }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            fail(result, "FIREWALL_DASHBOARD_FAILED", error.localizedMessage ?: "Tableau de bord indisponible.")
+                        }
+                    }
+                }
                 "getDownloadMonitoringStatus" -> respond(result, downloadMonitoringStatus())
                 "getStorageAccessStatus" -> respond(result, storageAccessStatus())
                 "requestAllFilesAccess" -> respond(result, requestAllFilesAccess())
@@ -363,6 +375,44 @@ class MainActivity : FlutterActivity() {
             "notificationListenerEnabled" to isNotificationListenerEnabled(),
             "usageAccessGranted" to AppNetworkUsageMonitor.hasUsageAccess(this),
             "vpnConsentGranted" to (VpnService.prepare(this) == null))
+    }
+
+    /**
+     * Combines native original-flow observations with Android per-UID usage counters.
+     * Byte totals are device-wide UID accounting, not per-remote-flow byte counts.
+     */
+    private fun firewallDashboard(): Map<String, Any> {
+        val telemetry = FirewallTelemetryStore.snapshot()
+        val usageGranted = AppNetworkUsageMonitor.hasUsageAccess(this)
+        val usage = if (usageGranted) {
+            runCatching { AppNetworkUsageMonitor.queryRecentUsage(this, days = 1) }.getOrDefault(emptyList())
+        } else emptyList()
+        return mapOf(
+            "status" to firewallStatus(),
+            "observedApplications" to (telemetry["observedApplications"] ?: emptyList<Any>()),
+            "destinationIps" to (telemetry["destinationIps"] ?: emptyList<Any>()),
+            "destinationPorts" to (telemetry["destinationPorts"] ?: emptyList<Any>()),
+            "allowedFlowCount" to (telemetry["allowedFlowCount"] ?: 0),
+            "blockedFlowCount" to (telemetry["blockedFlowCount"] ?: 0),
+            "blockedReasons" to (telemetry["blockedReasons"] ?: emptyList<Any>()),
+            "history" to (telemetry["history"] ?: emptyList<Any>()),
+            "usageStatsAvailable" to usageGranted,
+            "usagePeriod" to "24 dernières heures — statistiques Android par UID",
+            "receivedBytes" to usage.sumOf { it.receivedBytes },
+            "sentBytes" to usage.sumOf { it.sentBytes },
+            "appUsage" to usage.take(20).map { item ->
+                mapOf(
+                    "uid" to item.uid,
+                    "appName" to item.appName,
+                    "packages" to item.packages,
+                    "receivedBytes" to item.receivedBytes,
+                    "sentBytes" to item.sentBytes
+                )
+            },
+            "flowHistoryLimit" to 300,
+            "recentAppWindowMinutes" to 5,
+            "flowTelemetryActive" to false
+        )
     }
 
     private fun firewallStatus(): Map<String, Any> {
