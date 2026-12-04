@@ -85,8 +85,14 @@ object FirewallTelemetryStore {
             }
         }
         val blocked = copy.filterNot { it.optBoolean("allowed") }
+        val unknownOwnerFlows = copy.count { it.isNull("uid") }
+        val attributionPercent = if (copy.isEmpty()) 0 else
+            ((copy.size - unknownOwnerFlows) * 100) / copy.size
         return mapOf(
             "observedApplications" to apps.values.toList(),
+            "evaluatedFlowCount" to copy.size,
+            "unknownOwnerFlowCount" to unknownOwnerFlows,
+            "uidAttributionCoveragePercent" to attributionPercent,
             "destinationIps" to copy.map { it.optString("destinationAddress") }.filter { it.isNotBlank() }.distinct().take(30),
             "destinationPorts" to copy.map { it.optInt("destinationPort") }.distinct().sorted(),
             "allowedFlowCount" to copy.count { it.optBoolean("allowed") },
