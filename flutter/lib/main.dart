@@ -230,6 +230,27 @@ class _ModulePageState extends State<ModulePage> {
     await _loadBackups();
   });
 
+  Future<void> _deleteBackup(String id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Supprimer la copie protégée ?'),
+        content: const Text('Cette action supprime définitivement la sauvegarde chiffrée du coffre IKAR. Le fichier original n’est pas modifié.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Supprimer')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() async {
+      await callNative('deleteQuarantineBackup', {'id': id});
+      if (!mounted) return;
+      setState(() => message = 'Copie chiffrée supprimée. Le fichier original est conservé.');
+      await _loadBackups();
+    });
+  }
+
   Future<void> _loadFirewall() async {
     try {
       final result = await callNative('getFirewallDashboard');
@@ -453,11 +474,24 @@ class _ModulePageState extends State<ModulePage> {
           if (backups.isEmpty) _notice('Aucune copie chiffrée trouvée dans le coffre.')
           else ...backups.map((item) => Card(color: panel, child: ListTile(
             title: Text('${item['name'] ?? 'Sauvegarde'}'),
-            subtitle: Text('${item['storedBytes']} octets · ${item['id']}'),
-            trailing: IconButton(
-              tooltip: 'Restaurer dans un nouveau fichier',
-              icon: const Icon(Icons.restore, color: green),
-              onPressed: busy ? null : () => _restore('${item['id']}'),
+            subtitle: Text(
+              '${item['sizeBytes'] ?? item['storedBytes']} octets · SHA-256 ${(item['sha256'] as String? ?? '').length >= 12 ? (item['sha256'] as String).substring(0, 12) : item['sha256'] ?? 'indisponible'}…\\n${item['integrity'] ?? item['id']}',
+            ),
+            isThreeLine: true,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Restaurer et vérifier l’intégrité',
+                  icon: const Icon(Icons.restore, color: green),
+                  onPressed: busy ? null : () => _restore('${item['id']}'),
+                ),
+                IconButton(
+                  tooltip: 'Supprimer la copie chiffrée',
+                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                  onPressed: busy ? null : () => _deleteBackup('${item['id']}'),
+                ),
+              ],
             ),
           ))),
         ] else if (title == 'Pare-feu') ...[
