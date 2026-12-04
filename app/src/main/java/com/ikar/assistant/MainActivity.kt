@@ -623,6 +623,8 @@ class MainActivity : FlutterActivity() {
             "uidAttributionCoveragePercent" to (telemetry["uidAttributionCoveragePercent"] ?: 0),
             "destinationIps" to (telemetry["destinationIps"] ?: emptyList<Any>()),
             "destinationPorts" to (telemetry["destinationPorts"] ?: emptyList<Any>()),
+            "knownDomains" to (telemetry["knownDomains"] ?: emptyList<Any>()),
+            "encryptedDnsFlows" to (telemetry["encryptedDnsFlows"] ?: emptyList<Any>()),
             "allowedFlowCount" to (telemetry["allowedFlowCount"] ?: 0),
             "blockedFlowCount" to (telemetry["blockedFlowCount"] ?: 0),
             "blockedReasons" to (telemetry["blockedReasons"] ?: emptyList<Any>()),
@@ -660,9 +662,13 @@ class MainActivity : FlutterActivity() {
             "lastDomain" to (stats.getString("last_domain", "") ?: ""),
             "blockedCount" to stats.getLong("blocked_count", 0L), "allowedCount" to stats.getLong("allowed_count", 0L),
             "errorCount" to stats.getLong("error_count", 0L),
-            "limitations" to listOf("Le tunnel ne déchiffre pas le HTTPS.",
-                "Le filtrage par domaine Web Shield et les verdicts URLhaus/ThreatFox ne sont pas encore raccordés au flux.",
-                "Les statistiques de volume restent agrégées par UID Android, pas par connexion distante."))
+            "limitations" to listOf(
+                "Les domaines sont affichés uniquement lorsqu'une réponse DNS non chiffrée UDP/53 ou TCP/53 a pu être corrélée à l'adresse IP; les IP partagées restent volontairement sans domaine.",
+                "DoT/DoQ sont signalés comme probables sur le port 853; DoH n'est signalé que si un nom d'hôte connu de résolveur a été corrélé sur le port 443. Le trafic HTTPS/443 ordinaire ne peut pas être distingué de DoH sans inspection TLS.",
+                "Les résolutions DoH/DoT ne sont pas déchiffrées ni filtrées par nom de domaine; DNS-over-HTTPS/HTTP3 peut rester indiscernable.",
+                "Le tunnel ne déchiffre pas le contenu HTTPS. Une inspection TLS facultative nécessitera un consentement explicite et ne sera pas compatible avec toutes les applications.",
+                "Les statistiques de volume restent agrégées par UID Android, pas par connexion distante."
+            ))
     }
 
     private fun isNotificationListenerEnabled(): Boolean {
