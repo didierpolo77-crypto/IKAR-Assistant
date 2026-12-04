@@ -84,3 +84,14 @@ Unknown UID behavior: do not apply per-app rules to an unknown identity. Apply g
 - Regression tests now cover IPv6 CIDR, unknown-UID behavior, hostname-vs-IP parsing, rule priority, specificity, and order independence.
 
 This hardening improves the policy core but does not connect it to Hev packet forwarding. Per-app enforcement is still NOT active until the native original-flow metadata callback and the local SOCKS5 relay are implemented and exercised on Android 14 ARMv7. Global VPN routing remains disabled by default.
+
+## Policy gate between native metadata and Kotlin policy
+
+`IkarFlowPolicyGate` is the Kotlin boundary that a future native Hev metadata callback can invoke with the original packet tuple. It performs owner lookup, maps TCP/UDP, builds the engine flow, and returns a decision in one call. It never reads the TUN descriptor itself and must only receive the tuple captured before SOCKS translation.
+
+- Unknown UID remains unknown; per-app rules do not match, while global IP/domain rules still can.
+- Shared UIDs retain the complete package list. A package-specific rule is not applied by arbitrarily selecting the first package; UID rules remain available.
+- Unsupported protocols and malformed tuple dimensions/ports are rejected before policy evaluation.
+- The owner lookup is injected, so this gate is unit-testable without Android framework stubs.
+
+This is an integration seam, not a live packet hook. No claim of per-app enforcement is made until Hev's native forwarding path calls it synchronously and end-to-end Android tests pass.
