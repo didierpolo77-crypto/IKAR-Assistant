@@ -1,0 +1,120 @@
+package com.ikar.assistant.security
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.ArrayDeque
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
+/** Bounded local history of original flows seen by the native Hev policy hook. */
+object FirewallTelemetryStore {
+    private const val PREFS = "ikar_firewall_flow_history"
+    private const val KEY_EVENTS = "events"
+    private const val MAX_EVENTS = 300
+    private const val RECENT_WINDOW_MS = 5 * 60 * 1000L
+    private val lock = Any()
+    private val events = ArrayDeque<JSONObject>()
+    @Volatile private var initialized = false
+    private var preferences: android.content.SharedPreferences? = null
+    private val writer = ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64),
+        { runnable -> Thread(runnable, "ikar-firewall-history").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardOldestPolicy()
+    )
+
+    fun initialize(context: Context) {
+        if (initialized) return
+        synchronized(lock) {
+            if (initialized) return
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            preferences = prefs
+            runCatching {
+                val stored = JSONArray(prefs.getString(KEY_EVENTS, "[]") ?: "[]")
+                for (index in stored.length() - 1 downTo 0) {
+                    val item = stored.optJSONObject(index) ?: continue
+                    events.addLast(JSONObject(item.toString()))
+                    if (events.size >= MAX_EVENTS) break
+                }
+            }
+            initialized = true
+        }
+    }
+
+    fun record(
+        protocol: Int, sourceAddress: String, sourcePort: Int,
+        destinationAddress: String, destinationPort: Int, uid: Int?,
+        appNames: List<String>, packageNames: List<String>,
+        allowed: Boolean, reason: String,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        if (!initialized) return
+        val event = JSONObject()
+            .put("timestamp", timestamp)
+            .put("protocol", if (protocol == 6) "TCP" else if (protocol == 17) "UDP" else protocol.toString())
+            .put("sourceAddress", sourceAddress).put("sourcePort", sourcePort)
+            .put("destinationAddress", destinationAddress).put("destinationPort", destinationPort)
+            .put("uid", uid ?: JSONObject.NULL)
+            .put("appNames", JSONArray(appNames)).put("packageNames", JSONArray(packageNames))
+            .put("allowed", allowed).put("decision", if (allowed) "AUTORISÉ" else "BLOQUÉ")
+            .put("reason", reason.ifBlank { if (allowed) "Autorisé par la politique active" else "Bloqué par la politique active" })
+        synchronized(lock) {
+            events.addFirst(event)
+            while (events.size > MAX_EVENTS) events.removeLast()
+        }
+        writer.execute { persistSnapshot() }
+    }
+
+    fun snapshot(): Map<String, Any> {
+        val copy = synchronized(lock) { events.map { JSONObject(it.toString()) } }
+        val now = System.currentTimeMillis()
+        val recent = copy.filter { now - it.optLong("timestamp") <= RECENT_WINDOW_MS }
+        val apps = linkedMapOf<String, Map<String, Any>>()
+        recent.forEach { event ->
+            val uid = if (event.isNull("uid")) -1 else event.optInt("uid", -1)
+            val key = uid.toString()
+            if (!apps.containsKey(key)) {
+                val names = event.optJSONArray("appNames").toStringList()
+                val packages = event.optJSONArray("packageNames").toStringList()
+                apps[key] = mapOf(
+                    "uid" to uid,
+                    "name" to names.ifEmpty { listOf(if (uid >= 0) "Application UID $uid" else "Application non identifiée") }.joinToString(" / "),
+                    "packages" to packages
+                )
+            }
+        }
+        val blocked = copy.filterNot { it.optBoolean("allowed") }
+        return mapOf(
+            "observedApplications" to apps.values.toList(),
+            "destinationIps" to copy.map { it.optString("destinationAddress") }.filter { it.isNotBlank() }.distinct().take(30),
+            "destinationPorts" to copy.map { it.optInt("destinationPort") }.distinct().sorted(),
+            "allowedFlowCount" to copy.count { it.optBoolean("allowed") },
+            "blockedFlowCount" to blocked.size,
+            "blockedReasons" to blocked.map { it.optString("reason") }.filter { it.isNotBlank() }.distinct().take(10),
+            "history" to copy.map { event ->
+                mapOf(
+                    "timestamp" to event.optLong("timestamp"), "protocol" to event.optString("protocol"),
+                    "app" to event.optJSONArray("appNames").toStringList().joinToString(" / ").ifBlank { "Application non identifiée" },
+                    "uid" to if (event.isNull("uid")) -1 else event.optInt("uid", -1),
+                    "sourceAddress" to event.optString("sourceAddress"), "sourcePort" to event.optInt("sourcePort"),
+                    "destinationAddress" to event.optString("destinationAddress"), "destinationPort" to event.optInt("destinationPort"),
+                    "allowed" to event.optBoolean("allowed"), "decision" to event.optString("decision"),
+                    "reason" to event.optString("reason")
+                )
+            }
+        )
+    }
+
+    private fun persistSnapshot() {
+        val payload = synchronized(lock) {
+            JSONArray().apply { events.forEach { put(JSONObject(it.toString())) } }.toString()
+        }
+        preferences?.edit()?.putString(KEY_EVENTS, payload)?.apply()
+    }
+
+    private fun JSONArray?.toStringList(): List<String> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { index -> optString(index).takeIf { it.isNotBlank() } }
+    }
+}
