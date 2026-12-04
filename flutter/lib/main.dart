@@ -797,7 +797,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
           _onlineConfigured
             ? 'Modèle IA en ligne configuré via Vercel + Hugging Face. En cas de panne réseau, IKAR utilise son moteur local.'
             : 'Mode hors connexion actif. Appuie sur l’icône nuage pour configurer le jeton API et activer le modèle IA en ligne.',
-          style: TextStyle(color: muted, fontSize: 12),
+          style: const TextStyle(color: muted, fontSize: 12),
         ),
       ),
       Expanded(
