@@ -93,6 +93,28 @@ class MainActivity : FlutterActivity() {
                 "getDeviceInfo" -> respond(result, deviceInfo())
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getFirewallStatus" -> respond(result, firewallStatus())
+                "getFirewallRules" -> respond(result, mapOf("rules" to firewallRulesPayload()))
+                "saveFirewallRule" -> {
+                    val payload = call.argument<Map<String, Any?>>("rule")
+                    if (payload == null) {
+                        fail(result, "INVALID_FIREWALL_RULE", "Règle de pare-feu manquante.")
+                    } else {
+                        val rule = parseUserFirewallRule(payload)
+                        IkarFirewallRuleStore.upsert(this, rule)
+                        HevSocks5TunnelBridge.updatePolicyRules(IkarFirewallRuleStore.load(this))
+                        respond(result, mapOf("rules" to firewallRulesPayload()))
+                    }
+                }
+                "removeFirewallRule" -> {
+                    val id = call.argument<String>("id")?.trim().orEmpty()
+                    if (id.isBlank()) {
+                        fail(result, "INVALID_FIREWALL_RULE_ID", "Identifiant de règle manquant.")
+                    } else {
+                        IkarFirewallRuleStore.remove(this, id)
+                        HevSocks5TunnelBridge.updatePolicyRules(IkarFirewallRuleStore.load(this))
+                        respond(result, mapOf("rules" to firewallRulesPayload()))
+                    }
+                }
                 "getFirewallDashboard" -> io.execute {
                     try {
                         val payload = firewallDashboard()
@@ -173,6 +195,53 @@ class MainActivity : FlutterActivity() {
             fail(result, error.javaClass.simpleName.ifBlank { "NATIVE_ERROR" },
                 error.localizedMessage ?: "Erreur Android inconnue")
         }
+    }
+
+    private fun firewallRulesPayload(): List<Map<String, Any?>> =
+        IkarFirewallRuleStore.load(this).map { rule ->
+            mapOf(
+                "id" to rule.id, "action" to rule.action.name, "source" to rule.source.name,
+                "enabled" to rule.enabled, "appUid" to rule.appUid, "packageName" to rule.packageName,
+                "domain" to rule.domain, "ipOrCidr" to rule.ipOrCidr, "protocol" to rule.protocol.name,
+                "port" to rule.port, "priority" to rule.priority,
+                "expiresAtEpochMillis" to rule.expiresAtEpochMillis, "reason" to rule.reason
+            )
+        }
+
+    private fun parseUserFirewallRule(data: Map<String, Any?>): IkarNetworkPolicyEngine.Rule {
+        val id = data["id"]?.toString()?.trim().orEmpty()
+        require(id.isNotBlank() && id.length <= 96) { "Identifiant de règle invalide." }
+        val action = IkarNetworkPolicyEngine.Action.valueOf(
+            data["action"]?.toString()?.uppercase() ?: error("Action de règle manquante.")
+        )
+        val protocol = IkarNetworkPolicyEngine.Protocol.valueOf(
+            data["protocol"]?.toString()?.uppercase() ?: "ANY"
+        )
+        val uid = (data["appUid"] as? Number)?.toInt()
+        require(uid == null || uid >= 0) { "UID d'application invalide." }
+        val port = (data["port"] as? Number)?.toInt()
+        require(port == null || port in 1..65535) { "Port de destination invalide." }
+        val packageName = data["packageName"]?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        val domain = data["domain"]?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        val ipOrCidr = data["ipOrCidr"]?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        require(uid != null || packageName != null || domain != null || ipOrCidr != null || port != null) {
+            "La règle doit cibler au moins une application, un domaine, une IP ou un port."
+        }
+        return IkarNetworkPolicyEngine.Rule(
+            id = id,
+            action = action,
+            source = IkarNetworkPolicyEngine.Source.USER,
+            enabled = data["enabled"] as? Boolean ?: true,
+            appUid = uid,
+            packageName = packageName,
+            domain = domain,
+            ipOrCidr = ipOrCidr,
+            protocol = protocol,
+            port = port,
+            priority = ((data["priority"] as? Number)?.toInt() ?: 0).coerceIn(-1000, 1000),
+            expiresAtEpochMillis = (data["expiresAtEpochMillis"] as? Number)?.toLong(),
+            reason = data["reason"]?.toString()?.take(240).orEmpty().ifBlank { "Règle définie par l'utilisateur" }
+        )
     }
 
     private fun ensureNoPendingAction(result: MethodChannel.Result): Unit? {
