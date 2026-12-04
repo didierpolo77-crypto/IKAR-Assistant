@@ -525,6 +525,13 @@ class _ModulePageState extends State<ModulePage> {
           _notice(_listText(firewallDashboard?['destinationIps'], 'Aucune IP observée par Hev pour le moment.')),
           const Text('PORTS DE DESTINATION', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _notice(_listText(firewallDashboard?['destinationPorts'], 'Aucun port observé pour le moment.')),
+          const Text('DOMAINES IDENTIFIÉS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _notice(_listText(firewallDashboard?['knownDomains'], 'Aucun domaine fiable corrélé pour le moment. Les IP partagées ou les DNS chiffrés peuvent rester sans nom.')),
+          const Text('DNS CHIFFRÉ — INDICES OBSERVÉS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          ...((firewallDashboard?['encryptedDnsFlows'] as List? ?? const []).map((raw) {
+            final item = Map<String, dynamic>.from(raw as Map);
+            return _notice('${item['app']} · ${item['classification']} · ${item['destination']}:${item['port']}');
+          })),
           const Text('MOTIFS DES BLOCAGES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           ...((firewallDashboard?['blockedReasons'] as List? ?? const []).map((e) => _notice('• $e'))),
           const SizedBox(height: 12),
@@ -550,7 +557,7 @@ class _ModulePageState extends State<ModulePage> {
               dense: true,
               leading: Icon(allowed ? Icons.check_circle_outline : Icons.block, color: allowed ? green : Colors.redAccent),
               title: Text('${item['app']} · ${item['decision']}'),
-              subtitle: Text('${item['protocol']} ${item['destinationAddress']}:${item['destinationPort']}\n${item['reason']}\n${time.toString()}'),
+              subtitle: Text('${item['protocol']} ${item['destinationAddress']}:${item['destinationPort']} · ${(item['destinationHost'] as String? ?? '').isNotEmpty ? item['destinationHost'] : 'Domaine inconnu'}\n${(item['encryptedDns'] as String? ?? '').isNotEmpty ? item['encryptedDns'] : ''}\n${item['reason']}\n${time.toString()}'),
               isThreeLine: true,
             ));
           })),
