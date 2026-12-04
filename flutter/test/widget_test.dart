@@ -129,3 +129,32 @@ void main() {
     expect(find.textContaining('Aucune copie chiffrée trouvée'), findsOneWidget);
   });
 }
+
+
+  testWidgets('assistant chat calls the native offline engine', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    var called = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'chat') {
+        called = true;
+        expect(call.arguments['message'], 'Bonjour IKAR');
+        return {'ok': true, 'data': {
+          'answer': 'Bonjour. Je suis le moteur natif IKAR.',
+          'mode': 'offline-native',
+        }};
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const MaterialApp(home: AssistantChatPage()));
+    await tester.enterText(find.byType(TextField), 'Bonjour IKAR');
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(called, isTrue);
+    expect(find.text('Bonjour. Je suis le moteur natif IKAR.'), findsOneWidget);
+  });
