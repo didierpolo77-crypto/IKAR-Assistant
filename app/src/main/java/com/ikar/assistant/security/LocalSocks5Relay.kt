@@ -33,7 +33,8 @@ internal class LocalSocks5Relay(
     private val protectSocket: (Socket) -> Boolean,
     private val protectDatagram: (DatagramSocket) -> Boolean,
     private val username: String,
-    private val password: String
+    private val password: String,
+    private val onDnsResponse: (ByteArray) -> Unit = {}
 ) : Closeable {
     private val closed = AtomicBoolean(false)
     private val workers: ExecutorService = ThreadPoolExecutor(2, 16, 30, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(64), ThreadPoolExecutor.AbortPolicy())
@@ -195,6 +196,11 @@ internal class LocalSocks5Relay(
                         outbound.send(DatagramPacket(parsed.second, parsed.second.size))
                         val response = DatagramPacket(responseBuffer, responseBuffer.size)
                         outbound.receive(response)
+                        // Passive DNS correlation only: inspect valid DNS responses returned
+                        // by port 53. Do not alter payloads or block DNS based on parse failure.
+                        if (parsed.first.port == 53 && response.port == 53) {
+                            runCatching { onDnsResponse(response.data.copyOf(response.length)) }
+                        }
                         val framed = encodeUdpFrame(response.address, response.port, response.data.copyOf(response.length))
                         relay.send(DatagramPacket(framed, framed.size, clientAddress, clientPort))
                     } finally {
