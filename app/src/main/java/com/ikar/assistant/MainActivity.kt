@@ -81,6 +81,11 @@ class MainActivity : FlutterActivity() {
     private fun handleNativeMethod(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "chat" -> {
+                    val question = call.argument<String>("message")?.trim().orEmpty()
+                    if (question.isBlank()) fail(result, "EMPTY_MESSAGE", "Écris une question avant de l’envoyer.")
+                    else respond(result, mapOf("answer" to OfflineChatEngine.answer(question, emptyList()), "mode" to "offline-native"))
+                }
                 "getDeviceInfo" -> respond(result, deviceInfo())
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getFirewallStatus" -> respond(result, firewallStatus())
