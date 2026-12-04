@@ -2,7 +2,7 @@
 
 ## Selected components
 
-- Packet transport: upstream `heiher/hev-socks5-tunnel`, pinned to a reviewed release/commit and built from source for Android `armeabi-v7a` (plus other ABIs only when deliberately enabled).
+- Packet transport: upstream `heiher/hev-socks5-tunnel` Android AAR 2.20.0, pinned by SHA-256 in `scripts/fetch-hev-socks5-tunnel.sh`; the CI fetches and verifies the official AAR and the APK includes the ARMv7 native library.
 - Policy engine: IKAR-owned deterministic Kotlin engine (`IkarNetworkPolicyEngine`), not copied from NetGuard.
 - Decision persistence: Room entities/DAO; publish immutable in-memory rule snapshots to the packet-routing path.
 - Local routing boundary: a loopback SOCKS5 router owned by IKAR. Hev forwards TUN TCP/UDP flows to this local router; the router asks the policy engine before opening/proxying a flow.
@@ -34,6 +34,10 @@ The engine must return a compact decision object (action, matched rule ID, reaso
 ## Android app attribution
 
 Android `VpnService.Builder.addAllowedApplication()` / `addDisallowedApplication()` provide VPN inclusion/exclusion lists, not a general packet firewall. For per-flow attribution, Android API 29+ exposes `ConnectivityManager.getConnectionOwnerUid(protocol, local, remote)` for TCP and UDP. The implementation must treat `Process.INVALID_UID` or lookup failures as UNKNOWN; it must not guess the originating app. Tests on Android 14 are required.
+
+## Current integration status\n\n- Official Hev 2.20.0 AAR is pinned and fetched with SHA-256 verification in the Android CI build.
+- `HevSocks5TunnelBridge` wraps the documented JNI start/stop/stats API and refuses to start unless the caller confirms that a local SOCKS5 relay is ready.
+- The existing DNS-only VPN service is intentionally unchanged. The Hev bridge is not started yet because IKAR still needs its local SOCKS5 TCP/UDP relay and original-flow metadata path. Packaging a native tunnel library alone does not route traffic.
 
 ## Tunnel lifecycle and safety
 
