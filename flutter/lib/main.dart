@@ -656,6 +656,62 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   final _scrollController = ScrollController();
   final List<Map<String, String>> _messages = [];
   bool _busy = false;
+  bool _onlineConfigured = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAiStatus();
+  }
+
+  Future<void> _loadAiStatus() async {
+    try {
+      final status = await callNative('getAiApiStatus');
+      if (mounted) setState(() => _onlineConfigured = status['configured'] == true);
+    } catch (_) {
+      if (mounted) setState(() => _onlineConfigured = false);
+    }
+  }
+
+  Future<void> _configureApiToken() async {
+    final controller = TextEditingController();
+    final token = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Connexion au modèle IA'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'Jeton API IKAR',
+            hintText: 'Bearer token configuré dans Vercel',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (token == null || token.isEmpty) return;
+    try {
+      await callNative('saveAiApiToken', {'token': token});
+      await _loadAiStatus();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Connexion non configurée : $error')),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -667,18 +723,27 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   Future<void> _send() async {
     final question = _controller.text.trim();
     if (question.isEmpty || _busy) return;
+    final history = _messages.map((item) => {
+      'role': item['role'] ?? 'user',
+      'content': item['text'] ?? '',
+    }).toList();
     setState(() {
       _messages.add({'role': 'user', 'text': question});
       _controller.clear();
       _busy = true;
     });
     try {
-      final response = await callNative('chat', {'message': question});
+      final response = await callNative('chat', {'message': question, 'history': history});
       if (!mounted) return;
       setState(() => _messages.add({
         'role': 'assistant',
         'text': (response['answer'] ?? 'Le moteur IKAR n’a retourné aucune réponse.').toString(),
       }));
+      if (response['mode'] == 'offline-fallback' && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('IA en ligne indisponible : ${response['fallbackReason'] ?? 'mode hors connexion'}')),
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _messages.add({
@@ -703,14 +768,25 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Assistant IKAR')),
+    appBar: AppBar(
+      title: const Text('Assistant IKAR'),
+      actions: [
+        IconButton(
+          tooltip: _onlineConfigured ? 'Modèle IA en ligne configuré' : 'Configurer le modèle IA',
+          onPressed: _configureApiToken,
+          icon: Icon(_onlineConfigured ? Icons.cloud_done : Icons.cloud_off, color: _onlineConfigured ? green : muted),
+        ),
+      ],
+    ),
     body: SafeArea(child: Column(children: [
       Container(
         width: double.infinity,
         color: panel,
         padding: const EdgeInsets.all(12),
         child: const Text(
-          'Moteur natif hors connexion · Les réponses spécialisées sont locales. Le modèle général en ligne n’est pas encore configuré.',
+          _onlineConfigured
+            ? 'Modèle IA en ligne configuré via Vercel + Hugging Face. En cas de panne réseau, IKAR utilise son moteur local.'
+            : 'Mode hors connexion actif. Appuie sur l’icône nuage pour configurer le jeton API et activer le modèle IA en ligne.',
           style: TextStyle(color: muted, fontSize: 12),
         ),
       ),
