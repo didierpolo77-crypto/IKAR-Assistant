@@ -37,7 +37,7 @@ const modules = <SecurityModule>[
   SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Autorisation requise'),
   SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local'),
   SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté jusqu’à activation'),
-  SecurityModule('Web Shield', 'Navigation IKAR protégée', Icons.travel_explore, 'Navigation intégrée'),
+  SecurityModule('Web Shield', 'Navigation protégée sans VPN ou protection réseau globale', Icons.travel_explore, 'Deux modes disponibles'),
   SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Réglages du navigateur'),
   SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'Autorisation Android requise'),
   SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Assistant hors connexion'),
@@ -555,10 +555,26 @@ class _ModulePageState extends State<ModulePage> {
             ));
           })),
           ...((firewall?['limitations'] as List? ?? []).map((e) => _notice('• $e'))),
-        ] else if (title == 'Web Shield' || title == 'Confidentialité') ...[
-          _notice(title == 'Web Shield'
-            ? 'Ouvre le navigateur intégré IKAR. Safe Browsing Android et les contrôles locaux s’appliquent uniquement à cette navigation, pas à Chrome ou aux autres applications.'
-            : 'Le mode confidentialité du navigateur bloque les pisteurs connus et les cookies tiers dans le navigateur IKAR. Il ne masque pas ton adresse IP.'),
+        ] else if (title == 'Web Shield') ...[
+          _notice('MODE 1 — SANS VPN : le navigateur intégré IKAR vérifie les destinations avec Safe Browsing Android, les indicateurs URLhaus disponibles localement et le blocage des pisteurs connus. Cette protection ne couvre que les pages et ressources chargées dans ce navigateur.'),
+          const SizedBox(height: 10),
+          _action('Ouvrir la navigation protégée (sans VPN)', Icons.open_in_browser, () => _run(() async {
+            await callNative('openSafeBrowser');
+          })),
+          const SizedBox(height: 18),
+          _notice('MODE 2 — PROTECTION GLOBALE : active le tunnel VPN local IKAR pour faire passer le trafic réseau du téléphone par le moteur de règles. Android demandera ton autorisation. La couverture des domaines et le déchiffrement HTTPS ne sont pas garantis : les requêtes DNS et les connexions chiffrées ne sont pas encore toutes inspectées.'),
+          const SizedBox(height: 10),
+          _action('Activer la protection réseau globale', Icons.shield, () => _run(() async {
+            final result = await callNative('startFirewall');
+            if (!mounted) return;
+            setState(() => message = result['dnsFirewallRunning'] == true
+              ? 'Tunnel réseau IKAR confirmé actif. La protection par domaine reste partielle.'
+              : 'Le tunnel n’a pas confirmé son démarrage : ${result['lastError'] ?? 'vérifie l’autorisation et le diagnostic'}');
+          })),
+          const SizedBox(height: 8),
+          _notice('Les deux modes sont indépendants. Le mode sans VPN ne modifie pas le trafic de Chrome ni celui des autres applications. Le mode global utilise le VPN Android local, pas un VPN commercial distant.'),
+        ] else if (title == 'Confidentialité') ...[
+          _notice('Le mode confidentialité bloque les pisteurs connus et les cookies tiers dans le navigateur IKAR. Il ne masque pas ton adresse IP et ne modifie pas les autres applications.'),
           const SizedBox(height: 18),
           _action('Ouvrir le navigateur IKAR', Icons.open_in_browser, () => _run(() async {
             await callNative('openSafeBrowser');
