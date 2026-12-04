@@ -23,6 +23,8 @@ import com.ikar.assistant.security.HevNativeFlowCallback
 import com.ikar.assistant.security.HevSocks5TunnelBridge
 import com.ikar.assistant.security.FolderAuditScheduler
 import com.ikar.assistant.security.IkarDnsFirewallService
+import com.ikar.assistant.security.IkarFirewallRuleStore
+import com.ikar.assistant.security.IkarNetworkPolicyEngine
 import com.ikar.assistant.security.InstalledAppScanScheduler
 import com.ikar.assistant.security.MalwareBazaarStore
 import com.ikar.assistant.security.MalwareBazaarSyncScheduler
