@@ -74,6 +74,8 @@ flutter {
 }
 
 dependencies {
+    // Downloaded and SHA-256 verified by scripts/fetch-hev-socks5-tunnel.sh in CI.
+    implementation(files("libs/hev-socks5-tunnel.aar"))
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.room:room-runtime:2.8.5")
