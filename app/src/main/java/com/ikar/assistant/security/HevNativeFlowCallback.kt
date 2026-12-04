@@ -123,7 +123,13 @@ object HevNativeFlowCallback {
                 appNames = evaluation.owner?.applications?.map { it.label }.orEmpty(),
                 packageNames = evaluation.owner?.applications?.map { it.packageName }.orEmpty(),
                 allowed = evaluation.decision.action != IkarNetworkPolicyEngine.Action.BLOCK,
-                reason = evaluation.decision.reason
+                reason = evaluation.decision.reason,
+                destinationHost = destinationHost,
+                encryptedDns = EncryptedDnsClassifier.classify(
+                    flow.protocol,
+                    flow.destinationPort,
+                    destinationHost
+                )
             )
             evaluation.decision.action != IkarNetworkPolicyEngine.Action.BLOCK
         }
