@@ -139,7 +139,17 @@ class InstalledAppScanWorker(
                 val spyware = SpywareScanner.scan(applicationContext)
                 heuristicCount = spyware.findings.size
                 spyware.findings.take(30).forEach { finding ->
-                    detections += "Analyse comportementale statique : ${finding.label} (${finding.packageName}) — risque ${finding.severity} ${finding.score}/100 : ${finding.reasons.take(3).joinToString("; ")}"
+                    detections += "Analyse des accès Android : ${finding.label} (${finding.packageName}) — risque ${finding.severity} ${finding.score}/100 : ${finding.reasons.take(3).joinToString("; ")}"
+                }
+
+                // Device-wide events are deliberately reported without attributing them to an app.
+                val deviceBehavior = DeviceBehaviorAnalyzer.assess(
+                    SharedStorageBehaviorMonitor.recentChangeCount(applicationContext),
+                    SharedStorageBehaviorMonitor.recentInstallCount(applicationContext)
+                )
+                if (deviceBehavior.score > 0) {
+                    detections += "Signal global non attribué : risque ${deviceBehavior.level} ${deviceBehavior.score}/100 — ${deviceBehavior.reasons.joinToString("; ")}"
+                    heuristicCount++
                 }
             }
 
