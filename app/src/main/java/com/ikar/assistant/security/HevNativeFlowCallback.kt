@@ -40,8 +40,8 @@ object HevNativeFlowCallback {
 
     /**
      * JNI ABI: (protocol, source IP, source port, destination IP, destination port)
-     * returns 1 to allow or 0 to block. If no policy is installed, transport is
-     * preserved; any exception after installation fails closed.
+     * returns 1 to allow or 0 to block. If the gate is absent or evaluation
+     * fails, the native callback fails closed and rejects the flow.
      */
     @JvmStatic
     fun onNativeFlow(
