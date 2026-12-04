@@ -95,3 +95,22 @@ This hardening improves the policy core but does not connect it to Hev packet fo
 - The owner lookup is injected, so this gate is unit-testable without Android framework stubs.
 
 This is an integration seam, not a live packet hook. No claim of per-app enforcement is made until Hev's native forwarding path calls it synchronously and end-to-end Android tests pass.
+
+
+## Native Hev original-flow callback (IKAR patch)
+
+The Android build no longer packages the unmodified upstream Hev binary. CI now:
+1. Clones the pinned Hev 2.20.0 source commit `75dbc1e9ace6c70d3d1b94df7c283efe1de7effc` with its pinned submodules.
+2. Verifies the upstream release AAR checksum and reuses its Java wrapper classes/manifest.
+3. Applies `scripts/patch-hev-original-flow.py` and compiles a custom ARMv7 shared library with the Android NDK.
+4. Replaces only the ARMv7 `libhev-socks5-tunnel.so` inside the AAR, then verifies the resulting APK's ELF architecture and callback symbol.
+
+The native callback is synchronous and runs before SOCKS5 conversion:
+- TCP hook: in Hev's lwIP accept handler. The accepted PCB's `remote_ip:remote_port` is the originating app endpoint and `local_ip:local_port` is the original destination.
+- UDP hook: in Hev's per-session receive handler. lwIP's callback `addr:port` is the originating app endpoint; the PCB local endpoint is the destination that Hev itself uses to build the SOCKS5 target.
+- Both paths invoke the JNI callback with protocol (6 or 17), source address/port, and destination address/port. TCP denial returns an lwIP reset; denied UDP datagrams are dropped before entering the SOCKS send queue.
+- JNI attaches the Hev worker thread once and detaches it at thread exit. Java exceptions, invalid endpoint formatting, or callback failures are treated as deny. No TUN descriptor is read by a second consumer.
+
+`HevNativeFlowCallback` is the Kotlin entry point. `HevSocks5TunnelBridge.installPolicyGate(...)` installs Android UID attribution and the IKAR policy evaluator; `updatePolicyRules(...)` atomically publishes new in-memory rules. The callback must be installed before starting Hev. The policy callback must not perform Room, DNS, network, or UI work. Without an installed policy, the callback preserves transport (allow) for compatibility; this is not enforcement. Unknown UID remains unknown, so per-app rules cannot match it.
+
+The current hook supplies original IP/port/protocol and Android UID attribution. It does not yet attach a DNS-derived hostname to the flow, so domain rules need a separate TTL-bound DNS association before they can be enforced by this hook. Also, the bridge is not yet started by a live VPN service: the local SOCKS5 relay and end-to-end tunnel lifecycle remain separate blockers. Therefore this native callback is now implemented in the source/build pipeline, but global per-app firewall protection is not yet active on the phone.
