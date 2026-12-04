@@ -93,6 +93,8 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           NATIVE_LIB=lib/armeabi-v7a/libikar_yara.so
+          HEV_LIB=lib/armeabi-v7a/libhev-socks5-tunnel.so
+          unzip -Z1 "$APK" | grep -qx "$HEV_LIB" || { echo "Missing HevSocks5Tunnel ARMv7 library: $HEV_LIB"; exit 1; }
           unzip -Z1 "$APK" | grep -qx "$NATIVE_LIB" || { echo "Missing official libyara JNI library: $NATIVE_LIB"; exit 1; }
           unzip -p "$APK" "$NATIVE_LIB" > /tmp/libikar_yara.so
           NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
