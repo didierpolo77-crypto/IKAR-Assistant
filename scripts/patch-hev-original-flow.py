@@ -130,6 +130,12 @@ JNI_OnUnload (JavaVM *vm, void *reserved)
      * The task goes first: the session can't be destroyed here, its destructor
 ''')
     ],
+    "src/hev-socks5-session-udp.h": [
+        ('    int frames;\n    int addr;\n    int port;\n',
+         '    int frames;\n    int addr;\n    int port;\n'
+         '    int policy_checked;\n'
+         '    int policy_allowed;\n')
+    ],
     "src/hev-socks5-session-udp.c": [
         ('#include "hev-socks5-session-udp.h"\n',
          '#include "hev-socks5-session-udp.h"\n#ifdef ANDROID\n#include "hev-jni.h"\n#endif\n'),
@@ -146,9 +152,14 @@ JNI_OnUnload (JavaVM *vm, void *reserved)
     }
 
 #ifdef ANDROID
-    /* UDP addr/port is the app endpoint; PCB local is the original target. */
-    if (!hev_jni_check_flow (17, addr, port, &pcb->local_ip,
-                             pcb->local_port)) {
+    /* Resolve policy once per UDP flow, not once per datagram. */
+    if (!self->policy_checked) {
+        self->policy_checked = 1;
+        self->policy_allowed = hev_jni_check_flow (17, addr, port,
+                                                    &pcb->local_ip,
+                                                    pcb->local_port);
+    }
+    if (!self->policy_allowed) {
         pbuf_free (p);
         return;
     }
