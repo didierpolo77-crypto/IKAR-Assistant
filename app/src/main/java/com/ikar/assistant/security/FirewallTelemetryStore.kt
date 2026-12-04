@@ -47,6 +47,8 @@ object FirewallTelemetryStore {
         destinationAddress: String, destinationPort: Int, uid: Int?,
         appNames: List<String>, packageNames: List<String>,
         allowed: Boolean, reason: String,
+        destinationHost: String? = null,
+        encryptedDns: String? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
         if (!initialized) return
@@ -55,6 +57,8 @@ object FirewallTelemetryStore {
             .put("protocol", if (protocol == 6) "TCP" else if (protocol == 17) "UDP" else protocol.toString())
             .put("sourceAddress", sourceAddress).put("sourcePort", sourcePort)
             .put("destinationAddress", destinationAddress).put("destinationPort", destinationPort)
+            .put("destinationHost", destinationHost ?: JSONObject.NULL)
+            .put("encryptedDns", encryptedDns ?: JSONObject.NULL)
             .put("uid", uid ?: JSONObject.NULL)
             .put("appNames", JSONArray(appNames)).put("packageNames", JSONArray(packageNames))
             .put("allowed", allowed).put("decision", if (allowed) "AUTORISÉ" else "BLOQUÉ")
@@ -95,6 +99,16 @@ object FirewallTelemetryStore {
             "uidAttributionCoveragePercent" to attributionPercent,
             "destinationIps" to copy.map { it.optString("destinationAddress") }.filter { it.isNotBlank() }.distinct().take(30),
             "destinationPorts" to copy.map { it.optInt("destinationPort") }.distinct().sorted(),
+            "knownDomains" to copy.map { it.optString("destinationHost") }.filter { it.isNotBlank() }.distinct().take(50),
+            "encryptedDnsFlows" to copy.filter { !it.isNull("encryptedDns") }.map { event ->
+                mapOf(
+                    "app" to event.optJSONArray("appNames").toStringList().joinToString(" / ").ifBlank { "Application non identifiée" },
+                    "destination" to event.optString("destinationAddress"),
+                    "port" to event.optInt("destinationPort"),
+                    "classification" to event.optString("encryptedDns"),
+                    "timestamp" to event.optLong("timestamp")
+                )
+            }.distinctBy { "${it["destination"]}:${it["port"]}:${it["classification"]}" }.take(20),
             "allowedFlowCount" to copy.count { it.optBoolean("allowed") },
             "blockedFlowCount" to blocked.size,
             "blockedReasons" to blocked.map { it.optString("reason") }.filter { it.isNotBlank() }.distinct().take(10),
@@ -105,6 +119,8 @@ object FirewallTelemetryStore {
                     "uid" to if (event.isNull("uid")) -1 else event.optInt("uid", -1),
                     "sourceAddress" to event.optString("sourceAddress"), "sourcePort" to event.optInt("sourcePort"),
                     "destinationAddress" to event.optString("destinationAddress"), "destinationPort" to event.optInt("destinationPort"),
+                    "destinationHost" to if (event.isNull("destinationHost")) "" else event.optString("destinationHost"),
+                    "encryptedDns" to if (event.isNull("encryptedDns")) "" else event.optString("encryptedDns"),
                     "allowed" to event.optBoolean("allowed"), "decision" to event.optString("decision"),
                     "reason" to event.optString("reason")
                 )
