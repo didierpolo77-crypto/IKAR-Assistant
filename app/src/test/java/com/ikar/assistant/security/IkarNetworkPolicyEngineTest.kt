@@ -14,12 +14,11 @@ class IkarNetworkPolicyEngineTest {
         protocol = IkarNetworkPolicyEngine.Protocol.TCP
     )
 
-    @Test fun userBlockWinsOverUserAllow() {
-        val rules = listOf(
-            rule("allow", IkarNetworkPolicyEngine.Action.ALLOW, IkarNetworkPolicyEngine.Source.USER),
-            rule("block", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
-        )
-        assertEquals("block", engine.evaluate(flow, rules).ruleId)
+    @Test fun userBlockWinsOverUserAllowRegardlessOfInputOrder() {
+        val allow = rule("allow", IkarNetworkPolicyEngine.Action.ALLOW, IkarNetworkPolicyEngine.Source.USER)
+        val block = rule("block", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
+        assertEquals("block", engine.evaluate(flow, listOf(allow, block)).ruleId)
+        assertEquals("block", engine.evaluate(flow, listOf(block, allow)).ruleId)
     }
 
     @Test fun confirmedThreatCannotBeOverriddenByAllow() {
@@ -50,6 +49,15 @@ class IkarNetworkPolicyEngineTest {
         assertEquals("cidr", engine.evaluate(flow, listOf(cidrRule)).ruleId)
     }
 
+    @Test fun cidrRuleMatchesIpv6Network() {
+        val ipv6Flow = flow.copy(destinationIp = "2001:db8:1::5")
+        val rule = IkarNetworkPolicyEngine.Rule(
+            id = "ipv6-cidr", action = IkarNetworkPolicyEngine.Action.BLOCK,
+            source = IkarNetworkPolicyEngine.Source.USER, ipOrCidr = "2001:db8::/32"
+        )
+        assertEquals("ipv6-cidr", engine.evaluate(ipv6Flow, listOf(rule)).ruleId)
+    }
+
     @Test fun expiredRulesAreIgnored() {
         val expired = rule("expired", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
             .copy(expiresAtEpochMillis = 10)
@@ -63,6 +71,34 @@ class IkarNetworkPolicyEngineTest {
         val udpOnly = rule("udp", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
             .copy(protocol = IkarNetworkPolicyEngine.Protocol.UDP)
         assertEquals(IkarNetworkPolicyEngine.Action.ALLOW, engine.evaluate(flow, listOf(udpOnly)).action)
+    }
+
+    @Test fun higherPriorityWinsWithinSamePolicyClass() {
+        val low = rule("low", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
+            .copy(priority = 1)
+        val high = rule("high", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
+            .copy(priority = 10)
+        assertEquals("high", engine.evaluate(flow, listOf(low, high)).ruleId)
+    }
+
+    @Test fun moreSpecificRuleWinsWhenPrioritiesAreEqual() {
+        val broad = rule("broad", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
+        val specific = broad.copy(id = "specific", port = 443, protocol = IkarNetworkPolicyEngine.Protocol.TCP)
+        assertEquals("specific", engine.evaluate(flow, listOf(broad, specific)).ruleId)
+    }
+
+    @Test fun appRuleDoesNotMatchUnknownUidEvenIfPackageNameIsPresent() {
+        val unknownFlow = flow.copy(uid = null)
+        val appRule = rule("chrome", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.APP_DEFAULT)
+            .copy(packageName = "com.android.chrome")
+        assertEquals(IkarNetworkPolicyEngine.Action.ALLOW, engine.evaluate(unknownFlow, listOf(appRule)).action)
+    }
+
+    @Test fun hostnameIsNeverAcceptedAsAnIpLiteral() {
+        val hostFlow = flow.copy(destinationIp = "localhost")
+        val ipRule = rule("loopback", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
+            .copy(ipOrCidr = "127.0.0.0/8")
+        assertEquals(IkarNetworkPolicyEngine.Action.ALLOW, engine.evaluate(hostFlow, listOf(ipRule)).action)
     }
 
     private fun rule(
