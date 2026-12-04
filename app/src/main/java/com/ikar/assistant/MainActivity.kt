@@ -19,6 +19,7 @@ import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.AppNetworkUsageMonitor
 import com.ikar.assistant.security.FileScanner
 import com.ikar.assistant.security.FirewallTelemetryStore
+import com.ikar.assistant.security.HevNativeFlowCallback
 import com.ikar.assistant.security.FolderAuditScheduler
 import com.ikar.assistant.security.IkarDnsFirewallService
 import com.ikar.assistant.security.MalwareBazaarStore
@@ -411,7 +412,7 @@ class MainActivity : FlutterActivity() {
             },
             "flowHistoryLimit" to 300,
             "recentAppWindowMinutes" to 5,
-            "flowTelemetryActive" to false
+            "flowTelemetryActive" to HevNativeFlowCallback.isPolicyGateInstalled()
         )
     }
 
