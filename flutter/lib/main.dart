@@ -40,7 +40,7 @@ const modules = <SecurityModule>[
   SecurityModule('Web Shield', 'Navigation IKAR protégée', Icons.travel_explore, 'Navigation intégrée'),
   SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Réglages du navigateur'),
   SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'Autorisation Android requise'),
-  SecurityModule('Assistant IA', 'Conversation et tâches', Icons.auto_awesome, 'Connexion à finaliser'),
+  SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Assistant hors connexion'),
 ];
 
 Future<Map<String, dynamic>> callNative(String method, [Map<String, dynamic>? args]) async {
@@ -397,5 +397,137 @@ class DiagnosticPage extends StatelessWidget {
       const SizedBox(width: 12),
       Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600))),
     ]),
+  );
+}
+
+class AssistantChatPage extends StatefulWidget {
+  const AssistantChatPage({super.key});
+  @override
+  State<AssistantChatPage> createState() => _AssistantChatPageState();
+}
+
+class _AssistantChatPageState extends State<AssistantChatPage> {
+  final _controller = TextEditingController();
+  final _scrollController = ScrollController();
+  final List<Map<String, String>> _messages = [];
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final question = _controller.text.trim();
+    if (question.isEmpty || _busy) return;
+    setState(() {
+      _messages.add({'role': 'user', 'text': question});
+      _controller.clear();
+      _busy = true;
+    });
+    try {
+      final response = await callNative('chat', {'message': question});
+      if (!mounted) return;
+      setState(() => _messages.add({
+        'role': 'assistant',
+        'text': (response['answer'] ?? 'Le moteur IKAR n’a retourné aucune réponse.').toString(),
+      }));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _messages.add({
+        'role': 'assistant',
+        'text': 'Le moteur natif est indisponible : ${error.toString().replaceFirst('Exception: ', '')}',
+      }));
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_scrollController.hasClients) {
+            _scrollController.animateTo(
+              _scrollController.position.maxScrollExtent,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOut,
+            );
+          }
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Assistant IKAR')),
+    body: SafeArea(child: Column(children: [
+      Container(
+        width: double.infinity,
+        color: panel,
+        padding: const EdgeInsets.all(12),
+        child: const Text(
+          'Moteur natif hors connexion · Les réponses spécialisées sont locales. Le modèle général en ligne n’est pas encore configuré.',
+          style: TextStyle(color: muted, fontSize: 12),
+        ),
+      ),
+      Expanded(
+        child: _messages.isEmpty
+          ? const Center(child: Padding(
+              padding: EdgeInsets.all(28),
+              child: Text('Bonjour. Pose une question sur IKAR, la sécurité ou les fonctions disponibles.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
+            ))
+          : ListView.builder(
+              controller: _scrollController,
+              padding: const EdgeInsets.all(14),
+              itemCount: _messages.length + (_busy ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index == _messages.length) {
+                  return const Align(alignment: Alignment.centerLeft, child: Padding(
+                    padding: EdgeInsets.all(12), child: CircularProgressIndicator(),
+                  ));
+                }
+                final message = _messages[index];
+                final user = message['role'] == 'user';
+                return Align(
+                  alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    margin: const EdgeInsets.symmetric(vertical: 5),
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: user ? const Color(0xFF174A2B) : panel,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: user ? green.withValues(alpha: 0.35) : const Color(0xFF26352B)),
+                    ),
+                    child: Text(message['text'] ?? '', style: const TextStyle(height: 1.4)),
+                  ),
+                );
+              },
+            ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Row(children: [
+          Expanded(child: TextField(
+            controller: _controller,
+            minLines: 1,
+            maxLines: 4,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              hintText: 'Écris à IKAR…',
+              filled: true,
+              fillColor: panel,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+            ),
+          )),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            onPressed: _busy ? null : _send,
+            icon: const Icon(Icons.send),
+            tooltip: 'Envoyer',
+          ),
+        ]),
+      ),
+    ])),
   );
 }
