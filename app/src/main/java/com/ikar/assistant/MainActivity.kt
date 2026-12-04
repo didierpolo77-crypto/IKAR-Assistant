@@ -215,6 +215,9 @@ class MainActivity : FlutterActivity() {
             "detections" to prefs.getInt("last_detection_count", 0),
             "unscanned" to prefs.getInt("last_unscanned_count", 0),
             "partial" to prefs.getInt("last_partial_count", 0),
+            "detectionDetails" to (prefs.getString("last_detections", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
+            "unscannedDetails" to (prefs.getString("last_unscanned", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
+            "partialDetails" to (prefs.getString("last_partial", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
             "scope" to (prefs.getString("last_scope", "not_started") ?: "not_started"),
             "schedule" to "Analyse hebdomadaire lorsque le téléphone est en charge; contrôle immédiat après installation ou mise à jour d'une application."
         )
