@@ -146,7 +146,19 @@ internal class LocalSocks5Relay(
             upstream.soTimeout = 0
             writeReply(output, REP_SUCCEEDED, upstream.localAddress ?: InetAddress.getByName(LOOPBACK), upstream.localPort)
             val down = Thread({
-                runCatching { upstream.getInputStream().copyTo(client.getOutputStream()) }
+                runCatching {
+                    val dnsObserver = if (destination.port == 53) DnsTcpResponseObserver(onDnsResponse) else null
+                    val source = upstream.getInputStream()
+                    val sink = client.getOutputStream()
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        sink.write(buffer, 0, count)
+                        sink.flush()
+                        if (dnsObserver != null) dnsObserver.accept(buffer, count)
+                    }
+                }
                 runCatching { client.shutdownOutput() }
             }, "ikar-socks5-down").apply { isDaemon = true; start() }
             runCatching { input.copyTo(upstream.getOutputStream()) }
@@ -324,5 +336,48 @@ internal class LocalSocks5Relay(
             System.arraycopy(payload, 0, frame, p + 2, payload.size)
             return frame
         }
+    }
+}
+
+
+/**
+ * Observes length-prefixed DNS-over-TCP responses without changing the forwarded
+ * byte stream. Handles arbitrary TCP segmentation and caps retained data.
+ */
+internal class DnsTcpResponseObserver(
+    private val onResponse: (ByteArray) -> Unit
+) {
+    private var pending = ByteArray(0)
+
+    @Synchronized
+    fun accept(chunk: ByteArray, length: Int) {
+        if (length <= 0 || length > chunk.size) return
+        if (pending.size + length > MAX_BUFFER) {
+            pending = ByteArray(0)
+            return
+        }
+        val merged = ByteArray(pending.size + length)
+        System.arraycopy(pending, 0, merged, 0, pending.size)
+        System.arraycopy(chunk, 0, merged, pending.size, length)
+        var cursor = 0
+        while (cursor + 2 <= merged.size) {
+            val messageLength = ((merged[cursor].toInt() and 0xff) shl 8) or
+                (merged[cursor + 1].toInt() and 0xff)
+            if (messageLength !in 12..MAX_DNS_MESSAGE) {
+                pending = ByteArray(0)
+                return
+            }
+            val end = cursor + 2 + messageLength
+            if (end > merged.size) break
+            val message = merged.copyOfRange(cursor + 2, end)
+            runCatching { onResponse(message) }
+            cursor = end
+        }
+        pending = merged.copyOfRange(cursor, merged.size)
+    }
+
+    companion object {
+        private const val MAX_DNS_MESSAGE = 65_535
+        private const val MAX_BUFFER = MAX_DNS_MESSAGE + 2
     }
 }
