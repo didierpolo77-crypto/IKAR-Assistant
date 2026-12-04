@@ -13,24 +13,30 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Loopback-only SOCKS5 relay for Hev. Outbound sockets are protected by the
  * owning VpnService so proxy traffic cannot recursively enter the TUN.
  *
- * Supports SOCKS5 CONNECT and UDP ASSOCIATE, no-authentication only.
+ * Supports password-authenticated SOCKS5 CONNECT and UDP ASSOCIATE.
  * Unsupported commands, fragments, malformed addresses and failed protection
  * are rejected. The relay is deliberately not exposed on LAN interfaces.
  */
 internal class LocalSocks5Relay(
     private val protectSocket: (Socket) -> Boolean,
-    private val protectDatagram: (DatagramSocket) -> Boolean
+    private val protectDatagram: (DatagramSocket) -> Boolean,
+    private val username: String,
+    private val password: String
 ) : Closeable {
     private val closed = AtomicBoolean(false)
-    private val workers: ExecutorService = Executors.newCachedThreadPool()
+    private val workers: ExecutorService = ThreadPoolExecutor(2, 16, 30, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(64), ThreadPoolExecutor.AbortPolicy())
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     private var server: ServerSocket? = null
     private var acceptThread: Thread? = null
@@ -48,7 +54,12 @@ internal class LocalSocks5Relay(
                 try {
                     val client = listener.accept()
                     clients.add(client)
-                    workers.execute { handleClient(client) }
+                    try {
+                        workers.execute { handleClient(client) }
+                    } catch (_: RejectedExecutionException) {
+                        clients.remove(client)
+                        runCatching { client.close() }
+                    }
                 } catch (_: SocketException) {
                     if (!closed.get()) close()
                     break
@@ -73,11 +84,11 @@ internal class LocalSocks5Relay(
             try {
                 if (input.readUnsignedByte() != 5) return
                 val methods = input.readUnsignedByte()
-                var noAuth = false
-                repeat(methods) { if (input.readUnsignedByte() == 0) noAuth = true }
-                output.write(byteArrayOf(5, if (noAuth) 0 else 0xff.toByte()))
+                var passwordAuth = false
+                repeat(methods) { if (input.readUnsignedByte() == 2) passwordAuth = true }
+                output.write(byteArrayOf(5, if (passwordAuth) 2 else 0xff.toByte()))
                 output.flush()
-                if (!noAuth) return
+                if (!passwordAuth || !authenticate(input, output)) return
 
                 if (input.readUnsignedByte() != 5) return
                 val command = input.readUnsignedByte()
@@ -96,6 +107,26 @@ internal class LocalSocks5Relay(
                 clients.remove(socket)
             }
         }
+    }
+
+    private fun authenticate(input: DataInputStream, output: DataOutputStream): Boolean {
+        if (input.readUnsignedByte() != 1) return false
+        val userLength = input.readUnsignedByte()
+        if (userLength == 0) return false
+        val suppliedUser = ByteArray(userLength)
+        input.readFully(suppliedUser)
+        val passwordLength = input.readUnsignedByte()
+        if (passwordLength == 0) return false
+        val suppliedPassword = ByteArray(passwordLength)
+        input.readFully(suppliedPassword)
+        val valid = credentialsMatch(
+            username, password,
+            String(suppliedUser, Charsets.UTF_8),
+            String(suppliedPassword, Charsets.UTF_8)
+        )
+        output.write(byteArrayOf(1, if (valid) 0 else 1))
+        output.flush()
+        return valid
     }
 
     private fun handleConnect(
@@ -235,6 +266,18 @@ internal class LocalSocks5Relay(
         private const val ATYP_IPV4 = 1
         private const val ATYP_DOMAIN = 3
         private const val ATYP_IPV6 = 4
+
+        internal fun credentialsMatch(expectedUser: String, expectedPassword: String, user: String, pass: String): Boolean {
+            val userOk = MessageDigest.isEqual(
+                expectedUser.toByteArray(Charsets.UTF_8),
+                user.toByteArray(Charsets.UTF_8)
+            )
+            val passOk = MessageDigest.isEqual(
+                expectedPassword.toByteArray(Charsets.UTF_8),
+                pass.toByteArray(Charsets.UTF_8)
+            )
+            return userOk && passOk
+        }
 
         internal fun parseUdpFrame(data: ByteArray, offset: Int, length: Int): Pair<InetSocketAddress, ByteArray>? {
             if (offset < 0 || length < 10 || offset + length > data.size) return null

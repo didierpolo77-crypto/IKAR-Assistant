@@ -155,6 +155,7 @@ JNI_OnUnload (JavaVM *vm, void *reserved)
     /* Resolve policy once per UDP flow, not once per datagram. */
     if (!self->policy_checked) {
         self->policy_checked = 1;
+        /* lwIP callback addr/port is app source; PCB local endpoint is remote target. */
         self->policy_allowed = hev_jni_check_flow (17, addr, port,
                                                     &pcb->local_ip,
                                                     pcb->local_port);
@@ -180,4 +181,14 @@ for relative, replacements in REPLACEMENTS.items():
         content = content.replace(old, new, 1)
     path.write_text(content)
 
-print("Applied IKAR original-flow callback patch to pinned Hev 2.20.0.")
+# Fail the native build if tuple orientation drifts from the pinned lwIP callback semantics.
+tcp_source = (SRC / "src/hev-socks5-tunnel.c").read_text()
+udp_source = (SRC / "src/hev-socks5-session-udp.c").read_text()
+if "hev_jni_check_flow (6, &pcb->remote_ip, pcb->remote_port," not in tcp_source:
+    raise SystemExit("TCP tuple validation failed: accepted PCB remote endpoint is the app source.")
+if "hev_jni_check_flow (17, addr, port," not in udp_source:
+    raise SystemExit("UDP tuple validation failed: lwIP callback addr/port is the app source.")
+if "&pcb->local_ip,\n                                                    pcb->local_port);" not in udp_source:
+    raise SystemExit("UDP tuple validation failed: PCB local endpoint is the original remote target.")
+
+print("Applied and validated IKAR original-flow callback patch to pinned Hev 2.20.0.")

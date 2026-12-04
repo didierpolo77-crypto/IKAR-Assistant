@@ -7,6 +7,13 @@ import org.junit.Test
 
 class LocalSocks5RelayTest {
     @Test
+    fun requiresMatchingSocks5Credentials() {
+        assertEquals(true, LocalSocks5Relay.credentialsMatch("ikar", "secret", "ikar", "secret"))
+        assertEquals(false, LocalSocks5Relay.credentialsMatch("ikar", "secret", "other", "secret"))
+        assertEquals(false, LocalSocks5Relay.credentialsMatch("ikar", "secret", "ikar", "wrong"))
+    }
+
+    @Test
     fun parsesNumericIpv4UdpAssociateFrame() {
         val frame = byteArrayOf(
             0, 0, 0, 1,
