@@ -74,3 +74,13 @@ Global mode remains disabled by default until these tests pass on a real Android
 Important integration boundary: this adapter is not yet called by the VPN service or Hev. It must be called by a packet-aware hook that sees each original tuple before SOCKS translation. Reading the same TUN descriptor in a second consumer is not a safe tap because it races Hev for packets. The next native task is therefore to patch/fork the Hev packet path to emit a small flow-metadata callback (protocol, source/destination addresses and ports) before conversion, or replace Hev with a forwarding engine that exposes equivalent metadata. Only then can the callback invoke this resolver and pass the UID/package identity to `IkarNetworkPolicyEngine`.
 
 Unknown UID behavior: do not apply per-app rules to an unknown identity. Apply global domain/IP rules where possible, record attribution as unknown, and keep the existing safe forwarding behavior. A strict per-app block must not silently become a device-wide block.
+
+
+## Firewall policy engine hardening (2026-12-04)
+
+- Rule selection no longer depends on list insertion order. The engine applies explicit source precedence, then descending rule priority, then rule specificity, then a stable rule-ID tie-break.
+- App UID/package rules do not match when the original flow owner UID is unknown. Unknown attribution remains explicit and cannot be converted into a guessed app identity.
+- IP/CIDR matching parses IPv4 literals directly and accepts IPv6 only when the input is syntactically an IPv6 literal. This avoids accidental hostname resolution through `InetAddress.getByName` on a packet-processing path.
+- Regression tests now cover IPv6 CIDR, unknown-UID behavior, hostname-vs-IP parsing, rule priority, specificity, and order independence.
+
+This hardening improves the policy core but does not connect it to Hev packet forwarding. Per-app enforcement is still NOT active until the native original-flow metadata callback and the local SOCKS5 relay are implemented and exercised on Android 14 ARMv7. Global VPN routing remains disabled by default.
