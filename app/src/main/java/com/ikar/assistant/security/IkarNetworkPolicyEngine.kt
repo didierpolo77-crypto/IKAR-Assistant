@@ -6,8 +6,8 @@ import java.util.Locale
 /**
  * Deterministic, side-effect-free policy evaluator.
  *
- * This class does not open sockets, resolve DNS, access disk, or display UI.
- * Callers publish an immutable rule snapshot and evaluate each flow against it.
+ * No DNS, disk, socket, or UI work is allowed here: callers publish an immutable
+ * rule snapshot and evaluate the original flow metadata on the packet path.
  */
 class IkarNetworkPolicyEngine(
     private val defaultAction: Action = Action.ALLOW
@@ -17,10 +17,11 @@ class IkarNetworkPolicyEngine(
     enum class Source { USER, THREAT_INTEL, APP_DEFAULT, GLOBAL }
 
     data class Flow(
+        /** null means Android could not attribute this tuple to an app. */
         val uid: Int?,
         val packageName: String? = null,
         val destinationHost: String? = null,
-        /** Numeric IPv4/IPv6 address only. Hostnames must never be resolved here. */
+        /** Numeric IPv4/IPv6 only; never resolve a hostname on the packet path. */
         val destinationIp: String? = null,
         val destinationPort: Int,
         val protocol: Protocol
@@ -37,6 +38,8 @@ class IkarNetworkPolicyEngine(
         val ipOrCidr: String? = null,
         val protocol: Protocol = Protocol.ANY,
         val port: Int? = null,
+        /** Higher values win among rules with the same safety/source class. */
+        val priority: Int = 0,
         val expiresAtEpochMillis: Long? = null,
         val reason: String = ""
     )
@@ -62,39 +65,53 @@ class IkarNetworkPolicyEngine(
             .filter { matches(it, flow) }
             .toList()
 
-        // Explicit user blocks and confirmed threat blocks have highest priority.
-        val hardBlock = active.firstOrNull {
-            it.action == Action.BLOCK && it.source == Source.USER
-        }
-        if (hardBlock != null) return hardBlock.toDecision()
+        // Source precedence is explicit; ordering in the caller's list never changes policy.
+        best(active.filter { it.source == Source.USER && it.action == Action.BLOCK })
+            ?.let { return it.toDecision() }
 
         if (knownThreat) {
             return Decision(Action.BLOCK, null, Source.THREAT_INTEL, "Indicateur de menace confirmé")
         }
 
-        val threatBlock = active.firstOrNull {
-            it.action == Action.BLOCK && it.source == Source.THREAT_INTEL
-        }
-        if (threatBlock != null) return threatBlock.toDecision()
+        best(active.filter { it.source == Source.THREAT_INTEL && it.action == Action.BLOCK })
+            ?.let { return it.toDecision() }
 
-        // A user allow can override ordinary app/global defaults, not a confirmed threat.
-        val userAllow = active.firstOrNull {
-            it.action == Action.ALLOW && it.source == Source.USER
-        }
-        if (userAllow != null) return userAllow.toDecision()
+        // A user allow can override ordinary app/global defaults, never a confirmed threat.
+        best(active.filter { it.source == Source.USER && it.action == Action.ALLOW })
+            ?.let { return it.toDecision() }
 
-        val appRule = active.firstOrNull { it.source == Source.APP_DEFAULT }
-        if (appRule != null) return appRule.toDecision()
+        best(active.filter { it.source == Source.APP_DEFAULT })
+            ?.let { return it.toDecision() }
 
-        val globalRule = active.firstOrNull { it.source == Source.GLOBAL }
-        if (globalRule != null) return globalRule.toDecision()
+        best(active.filter { it.source == Source.GLOBAL })
+            ?.let { return it.toDecision() }
 
         return Decision(defaultAction, null, Source.GLOBAL, "Règle générale par défaut")
     }
 
-    private fun Rule.toDecision() = Decision(action, id, source, reason.ifBlank { "Règle $id" })
+    private fun best(candidates: List<Rule>): Rule? = candidates
+        .sortedWith(
+            compareByDescending<Rule> { it.priority }
+                .thenByDescending { it.specificity() }
+                .thenBy { it.id }
+        )
+        .firstOrNull()
+
+    private fun Rule.specificity(): Int =
+        (if (appUid != null) 4 else 0) +
+            (if (packageName != null) 4 else 0) +
+            (if (domain != null) 2 else 0) +
+            (if (ipOrCidr != null) 2 else 0) +
+            (if (protocol != Protocol.ANY) 1 else 0) +
+            (if (port != null) 1 else 0)
+
+    private fun Rule.toDecision() =
+        Decision(action, id, source, reason.ifBlank { "Règle $id" })
 
     private fun matches(rule: Rule, flow: Flow): Boolean {
+        // Per-app rules must never match an unknown owner UID, even if a stale
+        // package string was accidentally attached to the flow.
+        if ((rule.appUid != null || rule.packageName != null) && flow.uid == null) return false
         if (rule.appUid != null && rule.appUid != flow.uid) return false
         if (rule.packageName != null &&
             !rule.packageName.equals(flow.packageName, ignoreCase = true)
@@ -138,13 +155,25 @@ class IkarNetworkPolicyEngine(
         return true
     }
 
+    /**
+     * Parse literals only. InetAddress.getByName() may perform DNS for a bare
+     * hostname, so IPv4 is parsed manually and IPv6 must contain a colon first.
+     */
     private fun parseNumericIp(value: String?): ByteArray? {
         val raw = value?.trim() ?: return null
-        if (raw.isBlank() || raw.any { !(it.isDigit() || it in ".:abcdefABCDEF") }) return null
+        if (raw.isBlank()) return null
+        if (!raw.contains(':')) {
+            val octets = raw.split('.')
+            if (octets.size != 4) return null
+            val values = octets.map { part ->
+                if (part.isEmpty() || part.length > 3 || part.any { !it.isDigit() }) return null
+                part.toIntOrNull()?.takeIf { it in 0..255 } ?: return null
+            }
+            return ByteArray(4) { values[it].toByte() }
+        }
+        if (raw.any { !(it.isDigit() || it in ":abcdefABCDEF") }) return null
         return runCatching {
-            val address = InetAddress.getByName(raw)
-            // getByName must not be allowed to resolve hostnames.
-            if (address.hostAddress == null) null else address.address
+            InetAddress.getByName(raw).takeIf { it.address.size == 16 }?.address
         }.getOrNull()
     }
 }
