@@ -39,6 +39,9 @@ object HevSocks5TunnelBridge {
     }.getOrDefault(false)
 
     fun start(configFile: File, tun: ParcelFileDescriptor, localSocksRelayReady: Boolean): Boolean {
+        require(HevNativeFlowCallback.isPolicyGateInstalled()) {
+            "Le moteur de règles IKAR doit être installé avant le démarrage de Hev."
+        }
         require(localSocksRelayReady) {
             "Le relais SOCKS5 local doit être prêt avant le démarrage de Hev."
         }

@@ -51,7 +51,7 @@ object HevNativeFlowCallback {
         destinationAddress: String,
         destinationPort: Int
     ): Int {
-        val current = evaluator ?: return ALLOW
+        val current = evaluator ?: return BLOCK
         return try {
             val flow = OriginalFlow(
                 protocol,
@@ -102,6 +102,9 @@ object HevNativeFlowCallback {
             evaluation.decision.action != IkarNetworkPolicyEngine.Action.BLOCK
         }
     }
+
+    /** True only after an actual in-memory policy evaluator has been installed. */
+    fun isPolicyGateInstalled(): Boolean = evaluator != null
 
     /** Atomically replace rules without disk or network I/O on Hev's worker. */
     fun updateRules(rules: List<IkarNetworkPolicyEngine.Rule>) {

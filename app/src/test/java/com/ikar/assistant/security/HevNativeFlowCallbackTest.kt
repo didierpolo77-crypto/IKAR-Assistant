@@ -11,9 +11,9 @@ class HevNativeFlowCallbackTest {
     }
 
     @Test
-    fun missingPolicyAllowsTransportButDoesNotClaimEnforcement() {
+    fun missingPolicyFailsClosedUntilGateIsInstalled() {
         assertEquals(
-            HevNativeFlowCallback.ALLOW,
+            HevNativeFlowCallback.BLOCK,
             HevNativeFlowCallback.onNativeFlow(6, "10.0.0.2", 43122, "203.0.113.8", 443)
         )
     }
