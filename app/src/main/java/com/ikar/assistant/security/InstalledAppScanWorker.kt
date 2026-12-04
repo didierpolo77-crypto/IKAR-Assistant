@@ -220,6 +220,7 @@ class InstalledAppScanWorker(
         val findings = mutableListOf<String>()
         if (knownHash) findings += "SHA-256 présent dans les indicateurs URLhaus"
         if (matches.isNotEmpty()) findings += "Règle(s) YARA déclenchée(s) : ${matches.joinToString(", ")}"
+        malwareBazaarFinding(hash, matches, knownHash)?.let(findings::add)
         val detail = if (findings.isEmpty()) null else
             "$label (${app.packageName}) — ${file.name} : ${findings.joinToString("; ")}. Moteur : $engineLabel. Vérification humaine recommandée."
         if (detail != null) AntivirusScanHistory.record(
@@ -268,6 +269,7 @@ class InstalledAppScanWorker(
         val findings = mutableListOf<String>()
         if (knownHash) findings += "SHA-256 présent dans les indicateurs URLhaus"
         if (matches.isNotEmpty()) findings += "Règle(s) YARA déclenchée(s) : ${matches.joinToString(", ")}"
+        malwareBazaarFinding(hash, matches, knownHash)?.let(findings::add)
         val detail = if (findings.isEmpty()) null else
             "$label (${app.packageName}) — ${file.name} : ${findings.joinToString("; ")}. Moteur : $engine. Vérification humaine recommandée."
         AntivirusScanHistory.record(
@@ -276,6 +278,35 @@ class InstalledAppScanWorker(
             listOf("SHA-256", engine, "URLhaus")
         )
         return ApkInspection(detail, partial = !native.available)
+    }
+
+    /**
+     * Enrich only positive local indicators. Clean APKs do not trigger network lookups.
+     * Exact SHA-256 matches are distinguished from YARA-related sample families.
+     */
+    private fun malwareBazaarFinding(
+        sha256: String,
+        matchedRules: List<String>,
+        knownUrlhausHash: Boolean
+    ): String? {
+        if (!knownUrlhausHash && matchedRules.isEmpty()) return null
+        val report = MalwareBazaarClient.enrich(applicationContext, sha256, matchedRules)
+        return when {
+            report == null -> null
+            report.exactHashMatch -> buildString {
+                append("Correspondance exacte MalwareBazaar")
+                report.family?.let { append(" — famille : ").append(it) }
+                report.sampleName?.let { append(" — nom : ").append(it) }
+                if (report.tags.isNotEmpty()) append(" — tags : ").append(report.tags.take(8).joinToString(", "))
+            }
+            report.relatedRuleFamilies.isNotEmpty() -> {
+                val related = report.relatedRuleFamilies.entries.joinToString("; ") { (rule, families) ->
+                    "$rule : ${families.take(5).joinToString(", ")}"
+                }
+                "Familles liées aux règles YARA (pas une identification exacte) : $related"
+            }
+            else -> report.status.take(180)
+        }
     }
 
     private fun notifySummary(summary: InstalledAppScanSummary, targetPackage: String?) {
