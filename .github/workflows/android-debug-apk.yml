@@ -2,7 +2,7 @@ name: Build IKAR Assistant Android APK
 
 on:
   push:
-    branches: [ "main", "feature/flutter-dart-migration" ]
+    branches: [ "main", "feature/flutter-dart-migration", "feature/global-protection-and-assistant" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -81,6 +81,8 @@ jobs:
           echo "Android Gradle Plugin: 8.11.1"
           echo "Kotlin Gradle Plugin: 2.2.20"
           echo "Flutter SDK: $FLUTTER_ROOT"
+      - name: Build IKAR-patched Hev JNI bridge for ARMv7
+        run: bash scripts/fetch-hev-socks5-tunnel.sh
       - name: Run unit tests
         run: gradle clean testDebugUnitTest --no-daemon --no-build-cache --stacktrace
       - name: Build debug APK
@@ -91,11 +93,18 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           NATIVE_LIB=lib/armeabi-v7a/libikar_yara.so
+          HEV_LIB=lib/armeabi-v7a/libhev-socks5-tunnel.so
+          unzip -Z1 "$APK" | grep -qx "$HEV_LIB" || { echo "Missing IKAR Hev ARMv7 library: $HEV_LIB"; exit 1; }
           unzip -Z1 "$APK" | grep -qx "$NATIVE_LIB" || { echo "Missing official libyara JNI library: $NATIVE_LIB"; exit 1; }
           unzip -p "$APK" "$NATIVE_LIB" > /tmp/libikar_yara.so
+          unzip -p "$APK" "$HEV_LIB" > /tmp/libhev-socks5-tunnel.so
           NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
           "$NDK_BIN/llvm-readelf" -h /tmp/libikar_yara.so | tee /tmp/ikar-yara-elf.txt
-          grep -q "ARM" /tmp/ikar-yara-elf.txt || { echo "JNI library is not ARMv7"; exit 1; }
+          grep -q "ARM" /tmp/ikar-yara-elf.txt || { echo "YARA JNI library is not ARMv7"; exit 1; }
+          "$NDK_BIN/llvm-readelf" -h /tmp/libhev-socks5-tunnel.so | tee /tmp/hev-elf.txt
+          grep -q "ARM" /tmp/hev-elf.txt || { echo "Hev JNI library is not ARMv7"; exit 1; }
+          strings /tmp/libhev-socks5-tunnel.so > /tmp/hev-strings.txt
+          grep -Fq 'com/ikar/assistant/security/HevNativeFlowCallback' /tmp/hev-strings.txt || { echo "Missing IKAR native callback patch"; exit 1; }
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

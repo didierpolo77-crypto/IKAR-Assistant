@@ -30,7 +30,6 @@ data class DownloadScanSummary(
  */
 object DownloadedFileScanner {
     private const val PREFS = "ikar_download_scan_state"
-    private const val MAX_FILES_PER_RUN = 20
     private const val MAX_DEPTH = 8
     private const val SETTLE_DELAY_MS = 90_000L
     // Incomplete scans are retried periodically instead of being treated as final forever.
@@ -51,19 +50,11 @@ object DownloadedFileScanner {
         val candidates = mutableListOf<DownloadScanCandidate>()
         var scanned = 0
         var limited = 0
-        var deferred = false
         val now = System.currentTimeMillis()
 
         fun walk(directory: DocumentFile, depth: Int) {
-            if (depth > MAX_DEPTH) {
-                deferred = true
-                return
-            }
+            if (depth > MAX_DEPTH) return
             directory.listFiles().forEach { item ->
-                if (scanned >= MAX_FILES_PER_RUN) {
-                    deferred = true
-                    return@forEach
-                }
                 if (item.isDirectory) {
                     walk(item, depth + 1)
                 } else if (item.isFile && item.name?.startsWith(".") != true) {
@@ -71,7 +62,6 @@ object DownloadedFileScanner {
                     val modified = item.lastModified()
                     val size = item.length()
                     if (modified <= 0L || now - modified < SETTLE_DELAY_MS || size < 0L) {
-                        deferred = true
                         return@forEach
                     }
                     val uriKey = sha256(item.uri.toString())
@@ -189,8 +179,9 @@ object DownloadedFileScanner {
             }
         }
 
+        // No arbitrary per-run file-count cap: every eligible file in the authorized tree is visited.
+        // Unfinished/active downloads and excessive directory depth remain safely skipped.
         walk(root, 0)
-        if (deferred) prefs.edit().putLong("more_files_pending_at", now).apply()
         prefs.edit().putLong("last_scan_at", now).apply()
         return DownloadScanSummary(
             scanned,

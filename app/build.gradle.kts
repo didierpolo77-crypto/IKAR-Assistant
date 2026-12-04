@@ -17,7 +17,9 @@ android {
 
     defaultConfig {
         applicationId = "com.ikar.assistant"
-        minSdk = 23
+        // Hev 2.20.0 declares API 29 as its minimum. This also matches the
+        // Android Q+ API used for reliable per-flow UID attribution.
+        minSdk = 29
         targetSdk = 34
         versionCode = 70
         versionName = "0.70.0"
@@ -74,6 +76,8 @@ flutter {
 }
 
 dependencies {
+    // Downloaded and SHA-256 verified by scripts/fetch-hev-socks5-tunnel.sh in CI.
+    implementation(files("libs/hev-socks5-tunnel.aar"))
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.room:room-runtime:2.8.5")

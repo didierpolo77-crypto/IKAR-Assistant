@@ -10,15 +10,25 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import com.ikar.assistant.ai.OfflineChatEngine
 import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.AppNetworkUsageMonitor
 import com.ikar.assistant.security.FileScanner
+import com.ikar.assistant.security.FirewallTelemetryStore
+import com.ikar.assistant.security.HevNativeFlowCallback
+import com.ikar.assistant.security.HevSocks5TunnelBridge
 import com.ikar.assistant.security.FolderAuditScheduler
 import com.ikar.assistant.security.IkarDnsFirewallService
+import com.ikar.assistant.security.IkarFirewallRuleStore
+import com.ikar.assistant.security.IkarNetworkPolicyEngine
+import com.ikar.assistant.security.InstalledAppScanScheduler
 import com.ikar.assistant.security.MalwareBazaarStore
 import com.ikar.assistant.security.MalwareBazaarSyncScheduler
 import com.ikar.assistant.security.NativeYaraEngine
@@ -27,6 +37,15 @@ import com.ikar.assistant.security.SecurityCenter
 import com.ikar.assistant.security.SharedStorageBehaviorMonitor
 import com.ikar.assistant.security.YaraForgeRulesScheduler
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
@@ -48,6 +67,8 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NativeYaraEngine.initialize()
+        InstalledAppScanScheduler.enable(this)
+        FirewallTelemetryStore.initialize(this)
         FolderAuditScheduler.enable(this)
         YaraForgeRulesScheduler.enable(this)
         YaraForgeRulesScheduler.updateNow(this)
@@ -80,9 +101,77 @@ class MainActivity : FlutterActivity() {
     private fun handleNativeMethod(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "chat" -> {
+                    val question = call.argument<String>("message")?.trim().orEmpty()
+                    if (question.isBlank()) {
+                        fail(result, "EMPTY_MESSAGE", "Écris une question avant de l’envoyer.")
+                    } else {
+                        val history = call.argument<List<Map<String, Any?>>>("history").orEmpty()
+                        io.execute {
+                            val response = runCatching { requestOnlineAssistant(question, history) }
+                                .getOrElse { error ->
+                                    mapOf(
+                                        "answer" to OfflineChatEngine.answer(question, emptyList()),
+                                        "mode" to "offline-fallback",
+                                        "fallbackReason" to (error.localizedMessage ?: "Service IA indisponible")
+                                    )
+                                }
+                            mainHandler.post { respond(result, response) }
+                        }
+                    }
+                }
+                "saveAiApiToken" -> {
+                    val token = call.argument<String>("token")?.trim().orEmpty()
+                    if (token.length < 16) fail(result, "INVALID_AI_TOKEN", "Le jeton API semble trop court.")
+                    else {
+                        saveAiApiToken(token)
+                        respond(result, mapOf("configured" to true, "endpoint" to AI_CHAT_ENDPOINT))
+                    }
+                }
+                "getAiApiStatus" -> respond(result, mapOf(
+                    "configured" to (readAiApiToken() != null),
+                    "endpoint" to AI_CHAT_ENDPOINT
+                ))
                 "getDeviceInfo" -> respond(result, deviceInfo())
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getFirewallStatus" -> respond(result, firewallStatus())
+                "scanInstalledAppsNow" -> {
+                    InstalledAppScanScheduler.scanAllNow(this)
+                    respond(result, mapOf("scheduled" to true, "message" to "Analyse des applications installées mise en file d'attente."))
+                }
+                "getInstalledAppScanStatus" -> respond(result, installedAppScanStatus())
+                "getFirewallRules" -> respond(result, mapOf("rules" to firewallRulesPayload()))
+                "saveFirewallRule" -> {
+                    val payload = call.argument<Map<String, Any?>>("rule")
+                    if (payload == null) {
+                        fail(result, "INVALID_FIREWALL_RULE", "Règle de pare-feu manquante.")
+                    } else {
+                        val rule = parseUserFirewallRule(payload)
+                        IkarFirewallRuleStore.upsert(this, rule)
+                        HevSocks5TunnelBridge.updatePolicyRules(IkarFirewallRuleStore.load(this))
+                        respond(result, mapOf("rules" to firewallRulesPayload()))
+                    }
+                }
+                "removeFirewallRule" -> {
+                    val id = call.argument<String>("id")?.trim().orEmpty()
+                    if (id.isBlank()) {
+                        fail(result, "INVALID_FIREWALL_RULE_ID", "Identifiant de règle manquant.")
+                    } else {
+                        IkarFirewallRuleStore.remove(this, id)
+                        HevSocks5TunnelBridge.updatePolicyRules(IkarFirewallRuleStore.load(this))
+                        respond(result, mapOf("rules" to firewallRulesPayload()))
+                    }
+                }
+                "getFirewallDashboard" -> io.execute {
+                    try {
+                        val payload = firewallDashboard()
+                        mainHandler.post { respond(result, payload) }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            fail(result, "FIREWALL_DASHBOARD_FAILED", error.localizedMessage ?: "Tableau de bord indisponible.")
+                        }
+                    }
+                }
                 "getDownloadMonitoringStatus" -> respond(result, downloadMonitoringStatus())
                 "getStorageAccessStatus" -> respond(result, storageAccessStatus())
                 "requestAllFilesAccess" -> respond(result, requestAllFilesAccess())
@@ -153,6 +242,163 @@ class MainActivity : FlutterActivity() {
             fail(result, error.javaClass.simpleName.ifBlank { "NATIVE_ERROR" },
                 error.localizedMessage ?: "Erreur Android inconnue")
         }
+    }
+
+    private companion object {
+        const val AI_CHAT_ENDPOINT = "https://ikar-cloudflare-worker-v4gl.vercel.app/v1/chat"
+        const val AI_PREFS = "ikar_ai_connection"
+        const val AI_TOKEN_KEY = "encrypted_api_token"
+        const val AI_KEY_ALIAS = "ikar_ai_api_token_v1"
+    }
+
+    private fun aiSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getKey(AI_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                AI_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun saveAiApiToken(token: String) {
+        require(token.length in 16..512) { "Longueur du jeton API invalide." }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, aiSecretKey())
+        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        val payload = cipher.iv + encrypted
+        getSharedPreferences(AI_PREFS, MODE_PRIVATE).edit()
+            .putString(AI_TOKEN_KEY, Base64.encodeToString(payload, Base64.NO_WRAP))
+            .apply()
+    }
+
+    private fun readAiApiToken(): String? {
+        val encoded = getSharedPreferences(AI_PREFS, MODE_PRIVATE).getString(AI_TOKEN_KEY, null) ?: return null
+        return runCatching {
+            val payload = Base64.decode(encoded, Base64.NO_WRAP)
+            require(payload.size > 12)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, aiSecretKey(), GCMParameterSpec(128, payload.copyOfRange(0, 12)))
+            String(cipher.doFinal(payload.copyOfRange(12, payload.size)), Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    private fun requestOnlineAssistant(
+        question: String,
+        history: List<Map<String, Any?>>
+    ): Map<String, Any> {
+        val token = readAiApiToken()
+            ?: return mapOf("answer" to OfflineChatEngine.answer(question, emptyList()), "mode" to "offline-native")
+        val payload = JSONObject().put("message", question).put("history", JSONArray().apply {
+            history.takeLast(10).forEach { item ->
+                val role = item["role"]?.toString()
+                val content = item["content"]?.toString()
+                if ((role == "user" || role == "assistant") && !content.isNullOrBlank()) {
+                    put(JSONObject().put("role", role).put("content", content.take(2000)))
+                }
+            }
+        })
+        val connection = (URL(AI_CHAT_ENDPOINT).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 12000
+            readTimeout = 60000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val response = runCatching { JSONObject(responseText) }.getOrNull()
+            if (status !in 200..299) {
+                val message = response?.optString("message").orEmpty().ifBlank {
+                    response?.optString("error").orEmpty().ifBlank { "Erreur HTTP $status" }
+                }
+                throw IllegalStateException(message)
+            }
+            val reply = response?.optString("reply").orEmpty().trim()
+            if (reply.isBlank()) throw IllegalStateException("Le serveur IA a renvoyé une réponse vide.")
+            return mapOf(
+                "answer" to reply,
+                "mode" to "online",
+                "model" to response?.optString("model").orEmpty()
+            )
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun installedAppScanStatus(): Map<String, Any> {
+        val prefs = getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+        return mapOf(
+            "lastScanAt" to prefs.getLong("last_scan_at", 0L),
+            "packagesScanned" to prefs.getInt("last_packages_scanned", 0),
+            "apkFilesScanned" to prefs.getInt("last_apk_files_scanned", 0),
+            "detections" to prefs.getInt("last_detection_count", 0),
+            "unscanned" to prefs.getInt("last_unscanned_count", 0),
+            "partial" to prefs.getInt("last_partial_count", 0),
+            "detectionDetails" to (prefs.getString("last_detections", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
+            "unscannedDetails" to (prefs.getString("last_unscanned", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
+            "partialDetails" to (prefs.getString("last_partial", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
+            "scope" to (prefs.getString("last_scope", "not_started") ?: "not_started"),
+            "schedule" to "Analyse hebdomadaire lorsque le téléphone est en charge; contrôle immédiat après installation ou mise à jour d'une application."
+        )
+    }
+
+    private fun firewallRulesPayload(): List<Map<String, Any?>> =
+        IkarFirewallRuleStore.load(this).map { rule ->
+            mapOf(
+                "id" to rule.id, "action" to rule.action.name, "source" to rule.source.name,
+                "enabled" to rule.enabled, "appUid" to rule.appUid, "packageName" to rule.packageName,
+                "domain" to rule.domain, "ipOrCidr" to rule.ipOrCidr, "protocol" to rule.protocol.name,
+                "port" to rule.port, "priority" to rule.priority,
+                "expiresAtEpochMillis" to rule.expiresAtEpochMillis, "reason" to rule.reason
+            )
+        }
+
+    private fun parseUserFirewallRule(data: Map<String, Any?>): IkarNetworkPolicyEngine.Rule {
+        val id = data["id"]?.toString()?.trim().orEmpty()
+        require(id.isNotBlank() && id.length <= 96) { "Identifiant de règle invalide." }
+        val action = IkarNetworkPolicyEngine.Action.valueOf(
+            data["action"]?.toString()?.uppercase() ?: error("Action de règle manquante.")
+        )
+        val protocol = IkarNetworkPolicyEngine.Protocol.valueOf(
+            data["protocol"]?.toString()?.uppercase() ?: "ANY"
+        )
+        val uid = (data["appUid"] as? Number)?.toInt()
+        require(uid == null || uid >= 0) { "UID d'application invalide." }
+        val port = (data["port"] as? Number)?.toInt()
+        require(port == null || port in 1..65535) { "Port de destination invalide." }
+        val packageName = data["packageName"]?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        val domain = data["domain"]?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        val ipOrCidr = data["ipOrCidr"]?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        require(uid != null || packageName != null || domain != null || ipOrCidr != null || port != null) {
+            "La règle doit cibler au moins une application, un domaine, une IP ou un port."
+        }
+        return IkarNetworkPolicyEngine.Rule(
+            id = id,
+            action = action,
+            source = IkarNetworkPolicyEngine.Source.USER,
+            enabled = data["enabled"] as? Boolean ?: true,
+            appUid = uid,
+            packageName = packageName,
+            domain = domain,
+            ipOrCidr = ipOrCidr,
+            protocol = protocol,
+            port = port,
+            priority = ((data["priority"] as? Number)?.toInt() ?: 0).coerceIn(-1000, 1000),
+            expiresAtEpochMillis = (data["expiresAtEpochMillis"] as? Number)?.toLong(),
+            reason = data["reason"]?.toString()?.take(240).orEmpty().ifBlank { "Règle définie par l'utilisateur" }
+        )
     }
 
     private fun ensureNoPendingAction(result: MethodChannel.Result): Unit? {
@@ -359,17 +605,70 @@ class MainActivity : FlutterActivity() {
             "vpnConsentGranted" to (VpnService.prepare(this) == null))
     }
 
+    /**
+     * Combines native original-flow observations with Android per-UID usage counters.
+     * Byte totals are device-wide UID accounting, not per-remote-flow byte counts.
+     */
+    private fun firewallDashboard(): Map<String, Any> {
+        val telemetry = FirewallTelemetryStore.snapshot()
+        val usageGranted = AppNetworkUsageMonitor.hasUsageAccess(this)
+        val usage = if (usageGranted) {
+            runCatching { AppNetworkUsageMonitor.queryRecentUsage(this, days = 1) }.getOrDefault(emptyList())
+        } else emptyList()
+        return mapOf(
+            "status" to firewallStatus(),
+            "observedApplications" to (telemetry["observedApplications"] ?: emptyList<Any>()),
+            "evaluatedFlowCount" to (telemetry["evaluatedFlowCount"] ?: 0),
+            "unknownOwnerFlowCount" to (telemetry["unknownOwnerFlowCount"] ?: 0),
+            "uidAttributionCoveragePercent" to (telemetry["uidAttributionCoveragePercent"] ?: 0),
+            "destinationIps" to (telemetry["destinationIps"] ?: emptyList<Any>()),
+            "destinationPorts" to (telemetry["destinationPorts"] ?: emptyList<Any>()),
+            "knownDomains" to (telemetry["knownDomains"] ?: emptyList<Any>()),
+            "encryptedDnsFlows" to (telemetry["encryptedDnsFlows"] ?: emptyList<Any>()),
+            "allowedFlowCount" to (telemetry["allowedFlowCount"] ?: 0),
+            "blockedFlowCount" to (telemetry["blockedFlowCount"] ?: 0),
+            "blockedReasons" to (telemetry["blockedReasons"] ?: emptyList<Any>()),
+            "history" to (telemetry["history"] ?: emptyList<Any>()),
+            "usageStatsAvailable" to usageGranted,
+            "usagePeriod" to "24 dernières heures — statistiques Android par UID",
+            "receivedBytes" to usage.sumOf { it.receivedBytes },
+            "sentBytes" to usage.sumOf { it.sentBytes },
+            "appUsage" to usage.take(20).map { item ->
+                mapOf(
+                    "uid" to item.uid,
+                    "appName" to item.appName,
+                    "packages" to item.packages,
+                    "receivedBytes" to item.receivedBytes,
+                    "sentBytes" to item.sentBytes
+                )
+            },
+            "flowHistoryLimit" to 300,
+            "recentAppWindowMinutes" to 5,
+            "policyGateInstalled" to HevNativeFlowCallback.isPolicyGateInstalled(),
+            "hevTunnelRunning" to HevSocks5TunnelBridge.isRunning()
+        )
+    }
+
     private fun firewallStatus(): Map<String, Any> {
         val consentGranted = VpnService.prepare(this) == null
-        val running = getSharedPreferences("ikar_security_center", MODE_PRIVATE).getBoolean("dns_firewall_running", false)
+        val prefs = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
+        val running = prefs.getBoolean("firewall_running", false) && HevSocks5TunnelBridge.isRunning()
         val stats = getSharedPreferences("ikar_dns_firewall_stats", MODE_PRIVATE)
         return mapOf("vpnConsentGranted" to consentGranted, "dnsFirewallRunning" to running,
-            "mode" to "IPv4 DNS uniquement", "lastDomain" to (stats.getString("last_domain", "") ?: ""),
+            "mode" to (prefs.getString("firewall_mode", if (running) "VPN complet IPv4/IPv6 via Hev" else "Arrêté") ?: "Arrêté"),
+            "lastError" to (prefs.getString("firewall_last_error", null) ?: ""),
+            "policyGateInstalled" to HevNativeFlowCallback.isPolicyGateInstalled(),
+            "hevTunnelRunning" to HevSocks5TunnelBridge.isRunning(),
+            "lastDomain" to (stats.getString("last_domain", "") ?: ""),
             "blockedCount" to stats.getLong("blocked_count", 0L), "allowedCount" to stats.getLong("allowed_count", 0L),
             "errorCount" to stats.getLong("error_count", 0L),
-            "limitations" to listOf("Le tunnel ne déchiffre pas le HTTPS.",
-                "Le DNS IPv6, DoH, DoT et les connexions directes peuvent contourner ce filtrage.",
-                "Ce n’est pas un pare-feu réseau par application."))
+            "limitations" to listOf(
+                "Les domaines sont affichés uniquement lorsqu'une réponse DNS non chiffrée UDP/53 ou TCP/53 a pu être corrélée à l'adresse IP; les IP partagées restent volontairement sans domaine.",
+                "DoT/DoQ sont signalés comme probables sur le port 853; DoH n'est signalé que si un nom d'hôte connu de résolveur a été corrélé sur le port 443. Le trafic HTTPS/443 ordinaire ne peut pas être distingué de DoH sans inspection TLS.",
+                "Les résolutions DoH/DoT ne sont pas déchiffrées ni filtrées par nom de domaine; DNS-over-HTTPS/HTTP3 peut rester indiscernable.",
+                "Le tunnel ne déchiffre pas le contenu HTTPS. Une inspection TLS facultative nécessitera un consentement explicite et ne sera pas compatible avec toutes les applications.",
+                "Les statistiques de volume restent agrégées par UID Android, pas par connexion distante."
+            ))
     }
 
     private fun isNotificationListenerEnabled(): Boolean {

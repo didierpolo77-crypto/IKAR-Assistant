@@ -33,14 +33,14 @@ class SecurityModule {
 }
 
 const modules = <SecurityModule>[
-  SecurityModule('Antivirus local', 'SHA-256 et moteur YARA', Icons.shield_outlined, 'Analyse manuelle disponible'),
+  SecurityModule('Antivirus local', 'SHA-256, YARA et contrôle des APK installés', Icons.shield_outlined, 'Surveillance en arrière-plan'),
   SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Autorisation requise'),
   SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local'),
   SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté jusqu’à activation'),
-  SecurityModule('Web Shield', 'Navigation IKAR protégée', Icons.travel_explore, 'Navigation intégrée'),
+  SecurityModule('Web Shield', 'Navigation protégée sans VPN ou protection réseau globale', Icons.travel_explore, 'Deux modes disponibles'),
   SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Réglages du navigateur'),
   SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'Autorisation Android requise'),
-  SecurityModule('Assistant IA', 'Conversation et tâches', Icons.auto_awesome, 'Connexion à finaliser'),
+  SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Assistant hors connexion'),
 ];
 
 Future<Map<String, dynamic>> callNative(String method, [Map<String, dynamic>? args]) async {
@@ -99,7 +99,10 @@ class DashboardPage extends StatelessWidget {
         delegate: SliverChildBuilderDelegate((context, index) {
           final module = modules[index];
           return ModuleCard(module: module, onTap: () => Navigator.push(
-            context, MaterialPageRoute(builder: (_) => ModulePage(module: module)),
+            context,
+            MaterialPageRoute(builder: (_) => module.title == 'Assistant IA'
+              ? const AssistantChatPage()
+              : ModulePage(module: module)),
           ));
         }, childCount: modules.length),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -117,10 +120,12 @@ class DashboardPage extends StatelessWidget {
         NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Réglages'),
       ],
       onDestinationSelected: (index) {
-        final labels = ['Accueil', 'Assistant', 'Historique', 'Réglages'];
-        if (index != 0) {
+        if (index == 1) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const AssistantChatPage()));
+        } else if (index == 2 || index == 3) {
+          final label = index == 2 ? 'Historique' : 'Réglages';
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${labels[index]} : écran à intégrer dans une prochaine étape.')),
+            SnackBar(content: Text('$label : écran dédié encore à intégrer.')),
           );
         }
       },
@@ -162,13 +167,17 @@ class _ModulePageState extends State<ModulePage> {
   String? message;
   Map<String, dynamic>? scanReport;
   Map<String, dynamic>? firewall;
+  Map<String, dynamic>? firewallDashboard;
   List<Map<String, dynamic>> backups = [];
+  List<Map<String, dynamic>> firewallRules = [];
+  Map<String, dynamic>? installedAppScanStatus;
 
   @override
   void initState() {
     super.initState();
     if (widget.module.title == 'Quarantaine') _loadBackups();
     if (widget.module.title == 'Pare-feu') _loadFirewall();
+    if (widget.module.title == 'Antivirus local') _loadInstalledAppScanStatus();
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -177,6 +186,21 @@ class _ModulePageState extends State<ModulePage> {
     catch (error) { if (mounted) setState(() => message = error.toString().replaceFirst('Exception: ', '')); }
     finally { if (mounted) setState(() => busy = false); }
   }
+
+  Future<void> _loadInstalledAppScanStatus() async {
+    try {
+      final result = await callNative('getInstalledAppScanStatus');
+      if (mounted) setState(() => installedAppScanStatus = result);
+    } catch (error) {
+      if (mounted) setState(() => message = error.toString());
+    }
+  }
+
+  Future<void> _scanInstalledApps() => _run(() async {
+    final result = await callNative('scanInstalledAppsNow');
+    await _loadInstalledAppScanStatus();
+    if (mounted) setState(() => message = result['message']?.toString() ?? 'Analyse en arrière-plan planifiée.');
+  });
 
   Future<void> _scan() => _run(() async {
     final result = await callNative('scanSelectedFile');
@@ -208,9 +232,29 @@ class _ModulePageState extends State<ModulePage> {
 
   Future<void> _loadFirewall() async {
     try {
-      final result = await callNative('getFirewallStatus');
-      if (mounted) setState(() => firewall = result);
+      final result = await callNative('getFirewallDashboard');
+      final rulesResult = await callNative('getFirewallRules');
+      if (!mounted) return;
+      setState(() {
+        firewallDashboard = result;
+        firewall = Map<String, dynamic>.from(result['status'] as Map? ?? {});
+        firewallRules = (rulesResult['rules'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      });
     } catch (error) { if (mounted) setState(() => message = error.toString()); }
+  }
+
+  String _formatBytes(dynamic raw) {
+    final bytes = (raw as num?)?.toDouble() ?? 0;
+    if (bytes < 1024) return '${bytes.toStringAsFixed(0)} o';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} Ko';
+    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} Go';
+  }
+
+  String _listText(dynamic raw, String emptyLabel) {
+    final items = raw as List? ?? const [];
+    return items.isEmpty ? emptyLabel : items.join(' · ');
   }
 
   Future<void> _firewall(bool start) => _run(() async {
@@ -219,9 +263,100 @@ class _ModulePageState extends State<ModulePage> {
     setState(() {
       firewall = result;
       message = result['dnsFirewallRunning'] == true
-        ? 'Filtrage DNS IPv4 confirmé actif par Android.'
-        : start ? 'Le service n’a pas confirmé son démarrage.' : 'Pare-feu arrêté.';
+        ? 'Pare-feu réseau confirmé actif : ${result['mode'] ?? 'mode inconnu'}.'
+        : start ? 'Le service n’a pas confirmé son démarrage : ${result['lastError'] ?? 'consulte le diagnostic Android'}.'
+        : 'Pare-feu arrêté.';
     });
+    await _loadFirewall();
+  });
+
+  Future<void> _addFirewallRule() async {
+    final targetController = TextEditingController();
+    final reasonController = TextEditingController();
+    String targetType = 'packageName';
+    String action = 'BLOCK';
+    String protocol = 'ANY';
+    final draft = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Nouvelle règle réseau'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+              initialValue: targetType,
+              decoration: const InputDecoration(labelText: 'Cible'),
+              items: const [
+                DropdownMenuItem(value: 'packageName', child: Text('Application (package)')),
+                DropdownMenuItem(value: 'domain', child: Text('Domaine')),
+              ],
+              onChanged: (value) => setDialogState(() => targetType = value ?? 'packageName'),
+            ),
+            TextField(controller: targetController, decoration: InputDecoration(
+              labelText: targetType == 'domain' ? 'exemple.com' : 'com.exemple.application',
+            )),
+            DropdownButtonFormField<String>(
+              initialValue: action,
+              decoration: const InputDecoration(labelText: 'Décision'),
+              items: const [
+                DropdownMenuItem(value: 'BLOCK', child: Text('Bloquer')),
+                DropdownMenuItem(value: 'ALLOW', child: Text('Autoriser')),
+                DropdownMenuItem(value: 'LOG_ONLY', child: Text('Surveiller seulement')),
+              ],
+              onChanged: (value) => setDialogState(() => action = value ?? 'BLOCK'),
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: protocol,
+              decoration: const InputDecoration(labelText: 'Protocole'),
+              items: const [
+                DropdownMenuItem(value: 'ANY', child: Text('TCP + UDP')),
+                DropdownMenuItem(value: 'TCP', child: Text('TCP')),
+                DropdownMenuItem(value: 'UDP', child: Text('UDP')),
+              ],
+              onChanged: (value) => setDialogState(() => protocol = value ?? 'ANY'),
+            ),
+            TextField(controller: reasonController, decoration: const InputDecoration(labelText: 'Motif (facultatif)')),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
+            FilledButton(
+              onPressed: () {
+                if (targetController.text.trim().isEmpty) return;
+                Navigator.pop(dialogContext, {
+                  'targetType': targetType, 'target': targetController.text.trim(),
+                  'action': action, 'protocol': protocol, 'reason': reasonController.text.trim(),
+                });
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (draft == null) {
+      targetController.dispose();
+      reasonController.dispose();
+      return;
+    }
+    await _run(() async {
+      final rule = <String, dynamic>{
+        'id': 'user-${DateTime.now().microsecondsSinceEpoch}',
+        'action': draft['action'],
+        'protocol': draft['protocol'],
+        'reason': draft['reason'],
+        draft['targetType']!: draft['target'],
+      };
+      await callNative('saveFirewallRule', {'rule': rule});
+      await _loadFirewall();
+      if (mounted) setState(() => message = 'Règle enregistrée localement et publiée au moteur de politique.');
+    });
+    targetController.dispose();
+    reasonController.dispose();
+  }
+
+  Future<void> _removeFirewallRule(String id) => _run(() async {
+    await callNative('removeFirewallRule', {'id': id});
+    await _loadFirewall();
+    if (mounted) setState(() => message = 'Règle supprimée.');
   });
 
   Widget _action(String label, IconData icon, VoidCallback? onPressed) => SizedBox(
@@ -253,9 +388,42 @@ class _ModulePageState extends State<ModulePage> {
           child: Text(message!, style: const TextStyle(height: 1.4)),
         )),
         if (title == 'Antivirus local') ...[
-          _notice('Sélectionne un fichier. IKAR calcule son SHA-256 et lance les règles YARA locales disponibles. Cette analyse ne certifie pas l’absence de toute menace.'),
+          _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les nouvelles installations déclenchent une analyse; le contrôle complet périodique est programmé lorsque le téléphone est en charge. Les résultats heuristiques ou YARA doivent être vérifiés.'),
+          const SizedBox(height: 14),
+          _action('Analyser les applications installées', Icons.apps, _scanInstalledApps),
+          if (installedAppScanStatus != null) ...[
+            _detail('Dernière analyse', (installedAppScanStatus!['lastScanAt'] as num? ?? 0) > 0
+                ? DateTime.fromMillisecondsSinceEpoch((installedAppScanStatus!['lastScanAt'] as num).toInt()).toLocal().toString()
+                : 'Pas encore exécutée'),
+            _detail('Applications / APK examinés', '${installedAppScanStatus!['packagesScanned'] ?? 0} / ${installedAppScanStatus!['apkFilesScanned'] ?? 0}'),
+            _detail('Signalements', '${installedAppScanStatus!['detections'] ?? 0}'),
+            _detail('Non analysés', '${installedAppScanStatus!['unscanned'] ?? 0}'),
+            _detail('Analyse partielle (moteur de secours)', '${installedAppScanStatus!['partial'] ?? 0}'),
+            _notice('Périmètre : ${installedAppScanStatus!['scope'] ?? 'inconnu'}'),
+            if ((installedAppScanStatus!['detectionDetails'] as List? ?? const []).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('ÉLÉMENTS SIGNALÉS', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+              ...((installedAppScanStatus!['detectionDetails'] as List).map((item) => _notice('• $item'))),
+            ],
+            if ((installedAppScanStatus!['unscannedDetails'] as List? ?? const []).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('ÉLÉMENTS NON ANALYSÉS', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+              ...((installedAppScanStatus!['unscannedDetails'] as List).map((item) => _notice('• $item'))),
+            ],
+            if ((installedAppScanStatus!['partialDetails'] as List? ?? const []).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('ANALYSES PARTIELLES', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+              ...((installedAppScanStatus!['partialDetails'] as List).map((item) => _notice('• $item'))),
+            ],
+            TextButton.icon(
+              onPressed: busy ? null : _loadInstalledAppScanStatus,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Actualiser le rapport antivirus'),
+            ),
+            _notice('${installedAppScanStatus!['schedule'] ?? ''}'),
+          ],
           const SizedBox(height: 18),
-          _action('Choisir un fichier et lancer l’analyse', Icons.search, _scan),
+          _action('Analyser un fichier choisi', Icons.search, _scan),
           if (scanReport != null) ...[
             const SizedBox(height: 18),
             const Text('RAPPORT D’ANALYSE', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
@@ -293,23 +461,127 @@ class _ModulePageState extends State<ModulePage> {
             ),
           ))),
         ] else if (title == 'Pare-feu') ...[
-          _notice('Ce module filtre uniquement le DNS IPv4 envoyé au tunnel IKAR. Il ne filtre pas le HTTPS, le DNS IPv6, DoH/DoT ou toutes les connexions par application. Android demandera ton autorisation VPN.'),
+          _notice('Le tableau distingue les flux originaux observés par le moteur natif et les statistiques Android par application. Les applications observées récemment ne sont pas nécessairement des connexions encore actives.'),
           const SizedBox(height: 16),
-          _detail('État', firewall?['dnsFirewallRunning'] == true ? 'Actif (DNS IPv4)' : 'Arrêté'),
-          _detail('Domaines bloqués', '${firewall?['blockedCount'] ?? 0}'),
-          _detail('Requêtes autorisées', '${firewall?['allowedCount'] ?? 0}'),
+          _detail('État du pare-feu réseau', firewall?['dnsFirewallRunning'] == true ? 'Actif' : 'Arrêté'),
+          _detail('Mode', '${firewall?['mode'] ?? 'Arrêté'}'),
+          if ((firewall?['lastError'] as String? ?? '').isNotEmpty) _notice('Erreur : ${firewall?['lastError']}'),
+          _detail('PolicyGate natif', firewallDashboard?['policyGateInstalled'] == true ? 'Installé' : 'Non installé'),
+          _detail('Tunnel Hev', firewallDashboard?['hevTunnelRunning'] == true ? 'En fonctionnement' : 'Arrêté'),
+          _notice('Les événements TCP/UDP ne sont enregistrés que lorsque le tunnel Hev fonctionne et que le PolicyGate est installé.'),
+          _detail('Applications observées (5 min)', '${(firewallDashboard?['observedApplications'] as List? ?? const []).length}'),
+          _detail('Flux réellement évalués par le moteur', '${firewallDashboard?['evaluatedFlowCount'] ?? 0}'),
+          _detail('Flux avec application identifiée', '${firewallDashboard?['uidAttributionCoveragePercent'] ?? 0}%'),
+          _detail('Flux avec UID inconnu', '${firewallDashboard?['unknownOwnerFlowCount'] ?? 0}'),
+          _detail('Connexions autorisées observées', '${firewallDashboard?['allowedFlowCount'] ?? 0}'),
+          _detail('Connexions bloquées observées', '${firewallDashboard?['blockedFlowCount'] ?? 0}'),
+          _notice('Une couverture UID inférieure à 100 % signifie que certaines connexions sont évaluées avec la politique générale et non avec une règle propre à leur application.'),
+          _detail('Données reçues (24 h)', firewallDashboard?['usageStatsAvailable'] == true ? _formatBytes(firewallDashboard?['receivedBytes']) : 'Autorisation requise'),
+          _detail('Données envoyées (24 h)', firewallDashboard?['usageStatsAvailable'] == true ? _formatBytes(firewallDashboard?['sentBytes']) : 'Autorisation requise'),
+          _detail('Domaines DNS bloqués', '${firewall?['blockedCount'] ?? 0}'),
+          _detail('Requêtes DNS autorisées', '${firewall?['allowedCount'] ?? 0}'),
           _detail('Erreurs DNS', '${firewall?['errorCount'] ?? 0}'),
-          _detail('Dernier domaine', '${firewall?['lastDomain'] ?? 'Aucun'}'),
+          _detail('Dernier domaine DNS', '${firewall?['lastDomain'] ?? 'Aucun'}'),
           const SizedBox(height: 12),
-          _action('Démarrer le filtrage DNS', Icons.play_arrow, () => _firewall(true)),
+          _action('Démarrer le pare-feu réseau', Icons.play_arrow, () => _firewall(true)),
           const SizedBox(height: 8),
           _action('Arrêter le pare-feu', Icons.stop, () => _firewall(false)),
-          TextButton.icon(onPressed: _loadFirewall, icon: const Icon(Icons.refresh), label: const Text('Actualiser l’état')),
+          TextButton.icon(onPressed: _loadFirewall, icon: const Icon(Icons.refresh), label: const Text('Actualiser le tableau de bord')),
+          if (firewallDashboard?['usageStatsAvailable'] != true)
+            _action('Autoriser les statistiques Android', Icons.query_stats, () => _run(() async {
+              await callNative('openUsageAccessSettings');
+              if (mounted) setState(() => message = 'Active l’accès aux données d’utilisation pour IKAR, puis actualise.');
+            })),
+          const SizedBox(height: 14),
+          Row(children: [
+            const Expanded(child: Text('RÈGLES PERSONNALISÉES', style: TextStyle(color: green, fontWeight: FontWeight.bold))),
+            IconButton(onPressed: busy ? null : _addFirewallRule, icon: const Icon(Icons.add_circle, color: green), tooltip: 'Ajouter une règle'),
+          ]),
+          if (firewallRules.isEmpty)
+            _notice('Aucune règle utilisateur enregistrée. Le comportement par défaut reste autoriser jusqu’à la configuration de règles. Les menaces confirmées gardent la priorité de blocage.')
+          else
+            ...firewallRules.map((rule) => Card(color: panel, child: ListTile(
+              dense: true,
+              title: Text('${rule['action']} · ${rule['packageName'] ?? rule['domain'] ?? rule['ipOrCidr'] ?? 'Cible inconnue'}'),
+              subtitle: Text('${rule['protocol']} · ${rule['reason'] ?? ''}'),
+              trailing: IconButton(
+                tooltip: 'Supprimer la règle',
+                icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                onPressed: busy ? null : () => _removeFirewallRule('${rule['id']}'),
+              ),
+            ))),
+          const SizedBox(height: 14),
+          const Text('APPLICATIONS OBSERVÉES RÉCEMMENT', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          ...((firewallDashboard?['observedApplications'] as List? ?? const []).map((raw) {
+            final item = Map<String, dynamic>.from(raw as Map);
+            return Card(color: panel, child: ListTile(
+              dense: true,
+              title: Text('${item['name'] ?? 'Application non identifiée'}'),
+              subtitle: Text('UID ${item['uid']} · ${(item['packages'] as List? ?? const []).join(', ')}'),
+            ));
+          })),
+          const SizedBox(height: 12),
+          const Text('ADRESSES IP CONTACTÉES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _notice(_listText(firewallDashboard?['destinationIps'], 'Aucune IP observée par Hev pour le moment.')),
+          const Text('PORTS DE DESTINATION', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _notice(_listText(firewallDashboard?['destinationPorts'], 'Aucun port observé pour le moment.')),
+          const Text('DOMAINES IDENTIFIÉS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _notice(_listText(firewallDashboard?['knownDomains'], 'Aucun domaine fiable corrélé pour le moment. Les IP partagées ou les DNS chiffrés peuvent rester sans nom.')),
+          const Text('DNS CHIFFRÉ — INDICES OBSERVÉS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          ...((firewallDashboard?['encryptedDnsFlows'] as List? ?? const []).map((raw) {
+            final item = Map<String, dynamic>.from(raw as Map);
+            return _notice('${item['app']} · ${item['classification']} · ${item['destination']}:${item['port']}');
+          })),
+          const Text('MOTIFS DES BLOCAGES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          ...((firewallDashboard?['blockedReasons'] as List? ?? const []).map((e) => _notice('• $e'))),
+          const SizedBox(height: 12),
+          const Text('CONSOMMATION PAR APPLICATION (24 H)', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          if (firewallDashboard?['usageStatsAvailable'] == true)
+            ...((firewallDashboard?['appUsage'] as List? ?? const []).take(12).map((raw) {
+              final item = Map<String, dynamic>.from(raw as Map);
+              return Card(color: panel, child: ListTile(
+                dense: true,
+                title: Text('${item['appName']}'),
+                subtitle: Text('Reçu ${_formatBytes(item['receivedBytes'])} · Envoyé ${_formatBytes(item['sentBytes'])}'),
+              ));
+            }))
+          else
+            _notice('Les volumes par application seront visibles après autorisation Android.'),
+          const SizedBox(height: 12),
+          const Text('HISTORIQUE DES CONNEXIONS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          ...((firewallDashboard?['history'] as List? ?? const []).take(30).map((raw) {
+            final item = Map<String, dynamic>.from(raw as Map);
+            final allowed = item['allowed'] == true;
+            final time = DateTime.fromMillisecondsSinceEpoch((item['timestamp'] as num).toInt()).toLocal();
+            return Card(color: panel, child: ListTile(
+              dense: true,
+              leading: Icon(allowed ? Icons.check_circle_outline : Icons.block, color: allowed ? green : Colors.redAccent),
+              title: Text('${item['app']} · ${item['decision']}'),
+              subtitle: Text('${item['protocol']} ${item['destinationAddress']}:${item['destinationPort']} · ${(item['destinationHost'] as String? ?? '').isNotEmpty ? item['destinationHost'] : 'Domaine inconnu'}\n${(item['encryptedDns'] as String? ?? '').isNotEmpty ? item['encryptedDns'] : ''}\n${item['reason']}\n${time.toString()}'),
+              isThreeLine: true,
+            ));
+          })),
           ...((firewall?['limitations'] as List? ?? []).map((e) => _notice('• $e'))),
-        ] else if (title == 'Web Shield' || title == 'Confidentialité') ...[
-          _notice(title == 'Web Shield'
-            ? 'Ouvre le navigateur intégré IKAR. Safe Browsing Android et les contrôles locaux s’appliquent uniquement à cette navigation, pas à Chrome ou aux autres applications.'
-            : 'Le mode confidentialité du navigateur bloque les pisteurs connus et les cookies tiers dans le navigateur IKAR. Il ne masque pas ton adresse IP.'),
+        ] else if (title == 'Web Shield') ...[
+          _notice('MODE 1 — SANS VPN : le navigateur intégré IKAR vérifie les destinations avec Safe Browsing Android, les indicateurs URLhaus disponibles localement et le blocage des pisteurs connus. Cette protection ne couvre que les pages et ressources chargées dans ce navigateur.'),
+          const SizedBox(height: 10),
+          _action('Ouvrir la navigation protégée (sans VPN)', Icons.open_in_browser, () => _run(() async {
+            await callNative('openSafeBrowser');
+          })),
+          const SizedBox(height: 18),
+          _notice('MODE 2 — PROTECTION GLOBALE : active le tunnel VPN local IKAR pour faire passer le trafic réseau du téléphone par le moteur de règles. Android demandera ton autorisation. La couverture des domaines et le déchiffrement HTTPS ne sont pas garantis : les requêtes DNS et les connexions chiffrées ne sont pas encore toutes inspectées.'),
+          const SizedBox(height: 10),
+          _action('Activer la protection réseau globale', Icons.shield, () => _run(() async {
+            final result = await callNative('startFirewall');
+            if (!mounted) return;
+            setState(() => message = result['dnsFirewallRunning'] == true
+              ? 'Tunnel réseau IKAR confirmé actif. La protection par domaine reste partielle.'
+              : 'Le tunnel n’a pas confirmé son démarrage : ${result['lastError'] ?? 'vérifie l’autorisation et le diagnostic'}');
+          })),
+          const SizedBox(height: 8),
+          _notice('Les deux modes sont indépendants. Le mode sans VPN ne modifie pas le trafic de Chrome ni celui des autres applications. Le mode global utilise le VPN Android local, pas un VPN commercial distant.'),
+        ] else if (title == 'Confidentialité') ...[
+          _notice('Le mode confidentialité bloque les pisteurs connus et les cookies tiers dans le navigateur IKAR. Il ne masque pas ton adresse IP et ne modifie pas les autres applications.'),
           const SizedBox(height: 18),
           _action('Ouvrir le navigateur IKAR', Icons.open_in_browser, () => _run(() async {
             await callNative('openSafeBrowser');
@@ -397,5 +669,219 @@ class DiagnosticPage extends StatelessWidget {
       const SizedBox(width: 12),
       Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600))),
     ]),
+  );
+}
+
+class AssistantChatPage extends StatefulWidget {
+  const AssistantChatPage({super.key});
+  @override
+  State<AssistantChatPage> createState() => _AssistantChatPageState();
+}
+
+class _AssistantChatPageState extends State<AssistantChatPage> {
+  final _controller = TextEditingController();
+  final _scrollController = ScrollController();
+  final List<Map<String, String>> _messages = [];
+  bool _busy = false;
+  bool _onlineConfigured = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAiStatus();
+  }
+
+  Future<void> _loadAiStatus() async {
+    try {
+      final status = await callNative('getAiApiStatus');
+      if (mounted) setState(() => _onlineConfigured = status['configured'] == true);
+    } catch (_) {
+      if (mounted) setState(() => _onlineConfigured = false);
+    }
+  }
+
+  Future<void> _configureApiToken() async {
+    final controller = TextEditingController();
+    final token = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Connexion au modèle IA'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'Jeton API IKAR',
+            hintText: 'Bearer token configuré dans Vercel',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (token == null || token.isEmpty) {
+      return;
+    }
+    try {
+      await callNative('saveAiApiToken', {'token': token});
+      await _loadAiStatus();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Connexion non configurée : $error')),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final question = _controller.text.trim();
+    if (question.isEmpty || _busy) return;
+    final history = _messages.map((item) => {
+      'role': item['role'] ?? 'user',
+      'content': item['text'] ?? '',
+    }).toList();
+    setState(() {
+      _messages.add({'role': 'user', 'text': question});
+      _controller.clear();
+      _busy = true;
+    });
+    try {
+      final response = await callNative('chat', {'message': question, 'history': history});
+      if (!mounted) return;
+      setState(() => _messages.add({
+        'role': 'assistant',
+        'text': (response['answer'] ?? 'Le moteur IKAR n’a retourné aucune réponse.').toString(),
+      }));
+      if (response['mode'] == 'offline-fallback' && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('IA en ligne indisponible : ${response['fallbackReason'] ?? 'mode hors connexion'}')),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _messages.add({
+        'role': 'assistant',
+        'text': 'Le moteur natif est indisponible : ${error.toString().replaceFirst('Exception: ', '')}',
+      }));
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_scrollController.hasClients) {
+            _scrollController.animateTo(
+              _scrollController.position.maxScrollExtent,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOut,
+            );
+          }
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Assistant IKAR'),
+      actions: [
+        IconButton(
+          tooltip: _onlineConfigured ? 'Modèle IA en ligne configuré' : 'Configurer le modèle IA',
+          onPressed: _configureApiToken,
+          icon: Icon(_onlineConfigured ? Icons.cloud_done : Icons.cloud_off, color: _onlineConfigured ? green : muted),
+        ),
+      ],
+    ),
+    body: SafeArea(child: Column(children: [
+      Container(
+        width: double.infinity,
+        color: panel,
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          _onlineConfigured
+            ? 'Modèle IA en ligne configuré via Vercel + Hugging Face. En cas de panne réseau, IKAR utilise son moteur local.'
+            : 'Mode hors connexion actif. Appuie sur l’icône nuage pour configurer le jeton API et activer le modèle IA en ligne.',
+          style: const TextStyle(color: muted, fontSize: 12),
+        ),
+      ),
+      Expanded(
+        child: _messages.isEmpty
+          ? const Center(child: Padding(
+              padding: EdgeInsets.all(28),
+              child: Text('Bonjour. Pose une question sur IKAR, la sécurité ou les fonctions disponibles.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
+            ))
+          : ListView.builder(
+              controller: _scrollController,
+              padding: const EdgeInsets.all(14),
+              itemCount: _messages.length + (_busy ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index == _messages.length) {
+                  return const Align(alignment: Alignment.centerLeft, child: Padding(
+                    padding: EdgeInsets.all(12), child: CircularProgressIndicator(),
+                  ));
+                }
+                final message = _messages[index];
+                final user = message['role'] == 'user';
+                return Align(
+                  alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    margin: const EdgeInsets.symmetric(vertical: 5),
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: user ? const Color(0xFF174A2B) : panel,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: user ? green.withValues(alpha: 0.35) : const Color(0xFF26352B)),
+                    ),
+                    child: Text(message['text'] ?? '', style: const TextStyle(height: 1.4)),
+                  ),
+                );
+              },
+            ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Row(children: [
+          Expanded(child: TextField(
+            controller: _controller,
+            minLines: 1,
+            maxLines: 4,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              hintText: 'Écris à IKAR…',
+              filled: true,
+              fillColor: panel,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+            ),
+          )),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            onPressed: _busy ? null : _send,
+            icon: const Icon(Icons.send),
+            tooltip: 'Envoyer',
+          ),
+        ]),
+      ),
+    ])),
   );
 }
