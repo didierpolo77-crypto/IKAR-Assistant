@@ -420,15 +420,20 @@ class MainActivity : FlutterActivity() {
 
     private fun firewallStatus(): Map<String, Any> {
         val consentGranted = VpnService.prepare(this) == null
-        val running = getSharedPreferences("ikar_security_center", MODE_PRIVATE).getBoolean("dns_firewall_running", false)
+        val prefs = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
+        val running = prefs.getBoolean("firewall_running", false) && HevSocks5TunnelBridge.isRunning()
         val stats = getSharedPreferences("ikar_dns_firewall_stats", MODE_PRIVATE)
         return mapOf("vpnConsentGranted" to consentGranted, "dnsFirewallRunning" to running,
-            "mode" to "IPv4 DNS uniquement", "lastDomain" to (stats.getString("last_domain", "") ?: ""),
+            "mode" to (prefs.getString("firewall_mode", if (running) "VPN complet IPv4/IPv6 via Hev" else "Arrêté") ?: "Arrêté"),
+            "lastError" to (prefs.getString("firewall_last_error", null) ?: ""),
+            "policyGateInstalled" to HevNativeFlowCallback.isPolicyGateInstalled(),
+            "hevTunnelRunning" to HevSocks5TunnelBridge.isRunning(),
+            "lastDomain" to (stats.getString("last_domain", "") ?: ""),
             "blockedCount" to stats.getLong("blocked_count", 0L), "allowedCount" to stats.getLong("allowed_count", 0L),
             "errorCount" to stats.getLong("error_count", 0L),
             "limitations" to listOf("Le tunnel ne déchiffre pas le HTTPS.",
-                "Le DNS IPv6, DoH, DoT et les connexions directes peuvent contourner ce filtrage.",
-                "Ce n’est pas un pare-feu réseau par application."))
+                "Le filtrage par domaine Web Shield et les verdicts URLhaus/ThreatFox ne sont pas encore raccordés au flux.",
+                "Les statistiques de volume restent agrégées par UID Android, pas par connexion distante."))
     }
 
     private fun isNotificationListenerEnabled(): Boolean {
