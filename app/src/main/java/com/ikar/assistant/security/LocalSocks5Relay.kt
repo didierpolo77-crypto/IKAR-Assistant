@@ -97,7 +97,7 @@ internal class LocalSocks5Relay(
                 socket.soTimeout = 0
                 when (command) {
                     CMD_CONNECT -> handleConnect(socket, input, output, destination)
-                    CMD_UDP_ASSOCIATE -> handleUdpAssociate(socket, input, output)
+                    CMD_UDP_ASSOCIATE -> handleUdpAssociate(socket, output, destination)
                     else -> writeReply(output, REP_COMMAND_UNSUPPORTED)
                 }
             } catch (_: Exception) {
