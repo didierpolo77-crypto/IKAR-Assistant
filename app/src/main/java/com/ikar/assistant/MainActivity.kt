@@ -618,6 +618,9 @@ class MainActivity : FlutterActivity() {
         return mapOf(
             "status" to firewallStatus(),
             "observedApplications" to (telemetry["observedApplications"] ?: emptyList<Any>()),
+            "evaluatedFlowCount" to (telemetry["evaluatedFlowCount"] ?: 0),
+            "unknownOwnerFlowCount" to (telemetry["unknownOwnerFlowCount"] ?: 0),
+            "uidAttributionCoveragePercent" to (telemetry["uidAttributionCoveragePercent"] ?: 0),
             "destinationIps" to (telemetry["destinationIps"] ?: emptyList<Any>()),
             "destinationPorts" to (telemetry["destinationPorts"] ?: emptyList<Any>()),
             "allowedFlowCount" to (telemetry["allowedFlowCount"] ?: 0),
