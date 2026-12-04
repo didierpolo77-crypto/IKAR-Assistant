@@ -699,17 +699,23 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
       ),
     );
     controller.dispose();
-    if (token == null || token.isEmpty) return;
+    if (token == null || token.isEmpty) {
+      return;
+    }
     try {
       await callNative('saveAiApiToken', {'token': token});
       await _loadAiStatus();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
+        );
+      }
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Connexion non configurée : $error')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Connexion non configurée : $error')),
+        );
+      }
     }
   }
 
