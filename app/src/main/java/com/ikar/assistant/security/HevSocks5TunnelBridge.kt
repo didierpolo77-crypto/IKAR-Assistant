@@ -35,7 +35,8 @@ object HevSocks5TunnelBridge {
             protectSocket = { socket -> service.protect(socket) },
             protectDatagram = { socket -> service.protect(socket) },
             username = user,
-            password = secret
+            password = secret,
+            onDnsResponse = { response -> IkarDnsHostnameCache.recordDnsResponse(response) }
         )
         return try {
             val port = relay.start()
