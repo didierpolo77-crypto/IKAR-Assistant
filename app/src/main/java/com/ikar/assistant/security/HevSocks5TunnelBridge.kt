@@ -1,5 +1,6 @@
 package com.ikar.assistant.security
 
+import android.content.Context
 import android.os.ParcelFileDescriptor
 import hev.htproxy.TProxyService
 import java.io.File
@@ -13,6 +14,20 @@ import java.io.File
  * stop() completes.
  */
 object HevSocks5TunnelBridge {
+    /** Install the synchronous per-flow policy callback before starting Hev. */
+    fun installPolicyGate(
+        context: Context,
+        engine: IkarNetworkPolicyEngine,
+        rules: List<IkarNetworkPolicyEngine.Rule>
+    ) {
+        HevNativeFlowCallback.installPolicyGate(context, engine, rules)
+    }
+
+    /** Publish a new in-memory rule snapshot without blocking Hev packet tasks. */
+    fun updatePolicyRules(rules: List<IkarNetworkPolicyEngine.Rule>) {
+        HevNativeFlowCallback.updateRules(rules)
+    }
+
     fun isAvailable(): Boolean = runCatching {
         // Triggers the AAR's static native library loader.
         TProxyService.TProxyIsRunning()
@@ -36,7 +51,9 @@ object HevSocks5TunnelBridge {
     }
 
     fun stop(): Boolean = runCatching {
-        if (!TProxyService.TProxyIsRunning()) true else TProxyService.TProxyStopService()
+        val stopped = if (!TProxyService.TProxyIsRunning()) true else TProxyService.TProxyStopService()
+        if (stopped) HevNativeFlowCallback.clearPolicyGate()
+        stopped
     }.getOrDefault(false)
 
     fun statistics(): LongArray? = runCatching {
