@@ -99,7 +99,10 @@ class DashboardPage extends StatelessWidget {
         delegate: SliverChildBuilderDelegate((context, index) {
           final module = modules[index];
           return ModuleCard(module: module, onTap: () => Navigator.push(
-            context, MaterialPageRoute(builder: (_) => ModulePage(module: module)),
+            context,
+            MaterialPageRoute(builder: (_) => module.title == 'Assistant IA'
+              ? const AssistantChatPage()
+              : ModulePage(module: module)),
           ));
         }, childCount: modules.length),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -117,10 +120,12 @@ class DashboardPage extends StatelessWidget {
         NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Réglages'),
       ],
       onDestinationSelected: (index) {
-        final labels = ['Accueil', 'Assistant', 'Historique', 'Réglages'];
-        if (index != 0) {
+        if (index == 1) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const AssistantChatPage()));
+        } else if (index == 2 || index == 3) {
+          final label = index == 2 ? 'Historique' : 'Réglages';
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${labels[index]} : écran à intégrer dans une prochaine étape.')),
+            SnackBar(content: Text('$label : écran dédié encore à intégrer.')),
           );
         }
       },
