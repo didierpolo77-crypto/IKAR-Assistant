@@ -17,7 +17,9 @@ android {
 
     defaultConfig {
         applicationId = "com.ikar.assistant"
-        minSdk = 23
+        // Hev 2.20.0 declares API 29 as its minimum. This also matches the
+        // Android Q+ API used for reliable per-flow UID attribution.
+        minSdk = 29
         targetSdk = 34
         versionCode = 70
         versionName = "0.70.0"
