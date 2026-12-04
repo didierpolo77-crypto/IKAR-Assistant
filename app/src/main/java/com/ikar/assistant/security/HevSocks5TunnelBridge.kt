@@ -1,6 +1,7 @@
 package com.ikar.assistant.security
 
 import android.content.Context
+import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import hev.htproxy.TProxyService
 import java.io.File
@@ -14,6 +15,66 @@ import java.io.File
  * stop() completes.
  */
 object HevSocks5TunnelBridge {
+    @Volatile private var localRelay: LocalSocks5Relay? = null
+    @Volatile private var localRelayPort: Int? = null
+
+    /**
+     * Start a loopback-only SOCKS5 relay. All outbound sockets are explicitly
+     * protected from the VPN to prevent routing loops.
+     */
+    @Synchronized
+    fun startLocalSocks5Relay(service: VpnService): Int {
+        localRelayPort?.let { return it }
+        val relay = LocalSocks5Relay(
+            protectSocket = { socket -> service.protect(socket) },
+            protectDatagram = { socket -> service.protect(socket) }
+        )
+        return try {
+            val port = relay.start()
+            localRelay = relay
+            localRelayPort = port
+            port
+        } catch (error: Exception) {
+            relay.close()
+            throw error
+        }
+    }
+
+    @Synchronized
+    fun stopLocalSocks5Relay() {
+        runCatching { localRelay?.close() }
+        localRelay = null
+        localRelayPort = null
+    }
+
+    fun createConfigFile(context: Context, socksPort: Int): File {
+        require(socksPort in 1..65535) { "Port SOCKS5 invalide." }
+        val directory = File(context.filesDir, "hev").apply {
+            check(isDirectory || mkdirs()) { "Impossible de créer le dossier de configuration Hev." }
+        }
+        return File(directory, "hev.yml").apply {
+            writeText(
+                """
+                tunnel:
+                  name: tun0
+                  mtu: 1500
+                  multi-queue: false
+                  ipv4: '198.18.0.1'
+                  ipv6: 'fc00::1'
+                  icmp: 'off'
+                socks5:
+                  address: '127.0.0.1'
+                  port: $socksPort
+                  udp: 'udp'
+                misc:
+                  log-level: 'warn'
+                  connect-timeout: 10000
+                  tcp-read-write-timeout: 120000
+                  udp-read-write-timeout: 60000
+                """.trimIndent() + "\n"
+            )
+        }
+    }
     /** Install the synchronous per-flow policy callback before starting Hev. */
     fun installPolicyGate(
         context: Context,
@@ -55,7 +116,10 @@ object HevSocks5TunnelBridge {
 
     fun stop(): Boolean = runCatching {
         val stopped = if (!TProxyService.TProxyIsRunning()) true else TProxyService.TProxyStopService()
-        if (stopped) HevNativeFlowCallback.clearPolicyGate()
+        if (stopped) {
+            stopLocalSocks5Relay()
+            HevNativeFlowCallback.clearPolicyGate()
+        }
         stopped
     }.getOrDefault(false)
 
