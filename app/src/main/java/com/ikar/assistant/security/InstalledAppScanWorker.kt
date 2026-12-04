@@ -154,6 +154,9 @@ class InstalledAppScanWorker(
                 .putInt("last_detection_count", summary.detections.size)
                 .putInt("last_unscanned_count", summary.unscanned.size)
                 .putInt("last_partial_count", summary.partial.size)
+                .putString("last_detections", summary.detections.joinToString("\n"))
+                .putString("last_unscanned", summary.unscanned.joinToString("\n"))
+                .putString("last_partial", summary.partial.joinToString("\n"))
                 .putString("last_scope", targetPackage ?: "all_installed_apps")
                 .apply()
 
