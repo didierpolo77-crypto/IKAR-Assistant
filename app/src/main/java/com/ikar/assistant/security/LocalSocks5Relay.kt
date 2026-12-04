@@ -378,6 +378,6 @@ internal class DnsTcpResponseObserver(
 
     companion object {
         private const val MAX_DNS_MESSAGE = 65_535
-        private const val MAX_BUFFER = MAX_DNS_MESSAGE + 2
+        private const val MAX_BUFFER = (MAX_DNS_MESSAGE + 2) * 2
     }
 }
