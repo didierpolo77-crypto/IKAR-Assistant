@@ -393,6 +393,7 @@ class _ModulePageState extends State<ModulePage> {
             _detail('Applications / APK examinés', '${installedAppScanStatus!['packagesScanned'] ?? 0} / ${installedAppScanStatus!['apkFilesScanned'] ?? 0}'),
             _detail('Signalements', '${installedAppScanStatus!['detections'] ?? 0}'),
             _detail('Non analysés', '${installedAppScanStatus!['unscanned'] ?? 0}'),
+            _detail('Analyse partielle (moteur de secours)', '${installedAppScanStatus!['partial'] ?? 0}'),
             _notice('${installedAppScanStatus!['schedule'] ?? ''}'),
           ],
           const SizedBox(height: 18),

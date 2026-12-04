@@ -12,7 +12,7 @@ void main() {
     expect(find.text('Modules de protection'), findsOneWidget);
     expect(find.text('Commandes réelles des protections'), findsOneWidget);
     expect(find.text('Antivirus local'), findsOneWidget);
-    expect(find.text('ANALYSE MANUELLE DISPONIBLE'), findsOneWidget);
+    expect(find.text('SURVEILLANCE EN ARRIÈRE-PLAN'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Pare-feu'),
@@ -94,10 +94,47 @@ void main() {
     await tester.tap(antivirusCard);
     await tester.pumpAndSettle();
 
-    expect(find.text('SHA-256 et moteur YARA'), findsOneWidget);
-    expect(find.textContaining('Sélectionne un fichier'), findsOneWidget);
-    expect(find.text('Choisir un fichier et lancer l’analyse'), findsOneWidget);
-    expect(find.textContaining('ne certifie pas l’absence'), findsOneWidget);
+    expect(find.text('SHA-256, YARA et contrôle des APK installés'), findsOneWidget);
+    expect(find.textContaining('APK installés'), findsWidgets);
+    expect(find.text('Analyser un fichier choisi'), findsOneWidget);
+    expect(find.text('Analyser les applications installées'), findsOneWidget);
+    expect(find.textContaining('doivent être vérifiés'), findsOneWidget);
+  });
+
+
+  testWidgets('antivirus schedules a background scan of installed apps', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    var scanRequested = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getInstalledAppScanStatus':
+          return {'ok': true, 'data': {
+            'lastScanAt': 0, 'packagesScanned': 0, 'apkFilesScanned': 0,
+            'detections': 0, 'unscanned': 0, 'partial': 0,
+            'schedule': 'Analyse hebdomadaire en charge',
+          }};
+        case 'scanInstalledAppsNow':
+          scanRequested = true;
+          return {'ok': true, 'data': {'scheduled': true, 'message': 'Analyse mise en file d’attente.'}};
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const IkarApp());
+    final card = find.text('Antivirus local');
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Analyser les applications installées'));
+    await tester.pumpAndSettle();
+
+    expect(scanRequested, isTrue);
+    expect(find.text('Analyse mise en file d’attente.'), findsOneWidget);
   });
 
   testWidgets('quarantine screen explains encrypted-copy behavior and actions', (tester) async {

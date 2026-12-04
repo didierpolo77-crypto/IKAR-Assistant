@@ -14,7 +14,6 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -29,6 +28,7 @@ data class InstalledAppScanSummary(
     val scannedApkFiles: Int,
     val detections: List<String>,
     val unscanned: List<String>,
+    val partial: List<String>,
     val heuristicFindings: Int
 ) {
     val hasDetections: Boolean get() = detections.isNotEmpty() || heuristicFindings > 0
@@ -99,6 +99,7 @@ class InstalledAppScanWorker(
             var heuristicCount = 0
             val detections = mutableListOf<String>()
             val unscanned = mutableListOf<String>()
+            val partial = mutableListOf<String>()
 
             for (app in apps) {
                 if (app.packageName == applicationContext.packageName) continue
@@ -126,6 +127,7 @@ class InstalledAppScanWorker(
                         val result = inspectApk(packageLabel, app, apk)
                         apkFilesScanned++
                         if (result.detection != null) detections += result.detection
+                        if (result.partial) partial += "$packageLabel — moteur YARA natif indisponible; analyse de sous-ensemble seulement : ${apk.name}."
                     } catch (error: Exception) {
                         unscanned += "$packageLabel — ${apk.name} : ${error.localizedMessage ?: error.javaClass.simpleName}."
                     }
@@ -143,7 +145,7 @@ class InstalledAppScanWorker(
 
             val summary = InstalledAppScanSummary(
                 packagesScanned, apkFilesScanned, detections.distinct().take(50),
-                unscanned.distinct().take(50), heuristicCount
+                unscanned.distinct().take(50), partial.distinct().take(50), heuristicCount
             )
             applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putLong("last_scan_at", System.currentTimeMillis())
@@ -151,10 +153,11 @@ class InstalledAppScanWorker(
                 .putInt("last_apk_files_scanned", apkFilesScanned)
                 .putInt("last_detection_count", summary.detections.size)
                 .putInt("last_unscanned_count", summary.unscanned.size)
+                .putInt("last_partial_count", summary.partial.size)
                 .putString("last_scope", targetPackage ?: "all_installed_apps")
                 .apply()
 
-            if (summary.hasDetections || summary.unscanned.isNotEmpty()) {
+            if (summary.hasDetections || summary.unscanned.isNotEmpty() || summary.partial.isNotEmpty()) {
                 notifySummary(summary, targetPackage)
             }
             Result.success()
@@ -184,7 +187,7 @@ class InstalledAppScanWorker(
         }
     }
 
-    private data class ApkInspection(val detection: String?)
+    private data class ApkInspection(val detection: String?, val partial: Boolean = false)
 
     private fun inspectApk(label: String, app: ApplicationInfo, file: File): ApkInspection {
         val cacheKey = MessageDigest.getInstance("SHA-256")
@@ -221,7 +224,7 @@ class InstalledAppScanWorker(
             if (knownHash) "Correspondance SHA-256 URLhaus" else "Règle YARA déclenchée",
             listOf(engineLabel, "SHA-256", "URLhaus")
         )
-        return ApkInspection(detail)
+        return ApkInspection(detail, engineLabel.contains("sous-ensemble", ignoreCase = true) || engineLabel.contains("indisponible", ignoreCase = true))
     }
 
     private fun inspectUncached(
@@ -269,7 +272,7 @@ class InstalledAppScanWorker(
             detail ?: "Aucun indicateur détecté par les règles locales disponibles",
             listOf("SHA-256", engine, "URLhaus")
         )
-        return ApkInspection(detail)
+        return ApkInspection(detail, partial = !native.available)
     }
 
     private fun notifySummary(summary: InstalledAppScanSummary, targetPackage: String?) {
@@ -287,6 +290,7 @@ class InstalledAppScanWorker(
             append("${summary.scannedPackages} applications et ${summary.scannedApkFiles} APK examinés.")
             if (summary.detections.isNotEmpty()) append(" ${summary.detections.size} signalement(s).")
             if (summary.unscanned.isNotEmpty()) append(" ${summary.unscanned.size} élément(s) non analysé(s).")
+            if (summary.partial.isNotEmpty()) append(" ${summary.partial.size} APK analysé(s) avec le moteur de secours limité.")
             if (targetPackage != null) append(" Paquet : $targetPackage.")
         }
         val details = (summary.detections + summary.unscanned).take(8).joinToString("\n")
