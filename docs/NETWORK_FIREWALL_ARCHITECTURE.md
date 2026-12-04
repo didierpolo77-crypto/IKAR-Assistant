@@ -1,0 +1,64 @@
+# IKAR global network firewall architecture
+
+## Selected components
+
+- Packet transport: upstream `heiher/hev-socks5-tunnel`, pinned to a reviewed release/commit and built from source for Android `armeabi-v7a` (plus other ABIs only when deliberately enabled).
+- Policy engine: IKAR-owned deterministic Kotlin engine (`IkarNetworkPolicyEngine`), not copied from NetGuard.
+- Decision persistence: Room entities/DAO; publish immutable in-memory rule snapshots to the packet-routing path.
+- Local routing boundary: a loopback SOCKS5 router owned by IKAR. Hev forwards TUN TCP/UDP flows to this local router; the router asks the policy engine before opening/proxying a flow.
+- Threat intelligence: reuse IKAR's local threat-intelligence store for domain/IP reputation; never require a cloud lookup for every packet.
+
+## Why an IKAR-owned Kotlin policy engine
+
+NetGuard is a useful reference for Android VPN behavior, but reusing its implementation would couple IKAR to another app's architecture and licensing/review obligations. IKAR already has threat-intelligence storage and Room dependencies. A small deterministic engine is easier to test and maintain alongside those modules.
+
+Rules should support:
+- app UID/package (where Android can identify the owner);
+- domain (learned from DNS answers; TTL-bound domain-to-IP cache);
+- IPv4/IPv6 address and CIDR;
+- transport protocol (TCP/UDP) and destination port;
+- network type (Wi-Fi/mobile) where available;
+- action: BLOCK, ALLOW, or ASK/LOG (ASK is a UI state, not a packet-time prompt);
+- enabled flag, priority, expiry, source, and reason.
+
+Suggested evaluation order:
+1. malformed or unsupported flow: reject safely and log;
+2. explicit user BLOCK;
+3. high-confidence threat-intelligence BLOCK;
+4. explicit user ALLOW (never overrides a hard safety block unless the user changes that safety setting deliberately);
+5. application-specific default;
+6. global default.
+
+The engine must return a compact decision object (action, matched rule ID, reason, confidence/source) and must not perform network I/O, disk I/O, or UI work on the packet hot path.
+
+## Android app attribution
+
+Android `VpnService.Builder.addAllowedApplication()` / `addDisallowedApplication()` provide VPN inclusion/exclusion lists, not a general packet firewall. For per-flow attribution, Android API 29+ exposes `ConnectivityManager.getConnectionOwnerUid(protocol, local, remote)` for TCP and UDP. The implementation must treat `Process.INVALID_UID` or lookup failures as UNKNOWN; it must not guess the originating app. Tests on Android 14 are required.
+
+## Tunnel lifecycle and safety
+
+1. Ask Android for VPN consent before establishing the TUN.
+2. Build the TUN with IPv4 and IPv6 routes only after the Hev native library and local SOCKS router are ready.
+3. Exclude/protect IKAR's own upstream sockets to prevent routing loops.
+4. Start the router, then start Hev against its loopback SOCKS5 endpoint, then establish/activate the route in a controlled sequence.
+5. If any component fails, close the TUN and all sockets and restore ordinary connectivity. Never leave a default route installed without a functioning forwarding path.
+6. Stop in reverse order; handle VPN revocation, network changes, process death, and foreground-service lifecycle.
+7. Keep the current DNS-only service available as a fallback until the global tunnel passes acceptance tests.
+
+## Domain and encrypted traffic limits
+
+The router can apply domain rules when a hostname is present in SOCKS5 requests or can be associated with a DNS response. Apps using DoH/DoT, hard-coded IPs, or encrypted protocols may hide the domain; IP/CIDR rules can still apply. This is not TLS interception and must not be described as inspecting HTTPS page contents.
+
+## Acceptance tests before enabling global mode
+
+- Native library builds and loads on ARMv7 Android 14.
+- TUN start/stop, VPN revocation, and network switching do not strand connectivity.
+- TCP and UDP IPv4 plus IPv6 pass tests.
+- DNS A/AAAA, timeout, NXDOMAIN, malformed packets, and DNS cache expiry.
+- Per-flow UID lookup for TCP and UDP; UNKNOWN UID behavior.
+- App allow/block, domain allow/block, IP/CIDR, port, and protocol rules.
+- Chrome plus at least two unrelated apps can browse/use network while the VPN is active.
+- No routing loop, no accidental bypass for flows claimed as protected, and no crash on tunnel restart.
+- APK contains the intended ARMv7 native library and its license notice.
+
+Global mode remains disabled by default until these tests pass on a real Android 14 ARMv7 device.
