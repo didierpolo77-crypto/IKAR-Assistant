@@ -23,6 +23,7 @@ import com.ikar.assistant.security.HevNativeFlowCallback
 import com.ikar.assistant.security.HevSocks5TunnelBridge
 import com.ikar.assistant.security.FolderAuditScheduler
 import com.ikar.assistant.security.IkarDnsFirewallService
+import com.ikar.assistant.security.InstalledAppScanScheduler
 import com.ikar.assistant.security.MalwareBazaarStore
 import com.ikar.assistant.security.MalwareBazaarSyncScheduler
 import com.ikar.assistant.security.NativeYaraEngine
@@ -52,6 +53,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NativeYaraEngine.initialize()
+        InstalledAppScanScheduler.enable(this)
         FirewallTelemetryStore.initialize(this)
         FolderAuditScheduler.enable(this)
         YaraForgeRulesScheduler.enable(this)
@@ -93,6 +95,11 @@ class MainActivity : FlutterActivity() {
                 "getDeviceInfo" -> respond(result, deviceInfo())
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getFirewallStatus" -> respond(result, firewallStatus())
+                "scanInstalledAppsNow" -> {
+                    InstalledAppScanScheduler.scanAllNow(this)
+                    respond(result, mapOf("scheduled" to true, "message" to "Analyse des applications installées mise en file d'attente."))
+                }
+                "getInstalledAppScanStatus" -> respond(result, installedAppScanStatus())
                 "getFirewallRules" -> respond(result, mapOf("rules" to firewallRulesPayload()))
                 "saveFirewallRule" -> {
                     val payload = call.argument<Map<String, Any?>>("rule")
@@ -195,6 +202,19 @@ class MainActivity : FlutterActivity() {
             fail(result, error.javaClass.simpleName.ifBlank { "NATIVE_ERROR" },
                 error.localizedMessage ?: "Erreur Android inconnue")
         }
+    }
+
+    private fun installedAppScanStatus(): Map<String, Any> {
+        val prefs = getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+        return mapOf(
+            "lastScanAt" to prefs.getLong("last_scan_at", 0L),
+            "packagesScanned" to prefs.getInt("last_packages_scanned", 0),
+            "apkFilesScanned" to prefs.getInt("last_apk_files_scanned", 0),
+            "detections" to prefs.getInt("last_detection_count", 0),
+            "unscanned" to prefs.getInt("last_unscanned_count", 0),
+            "scope" to (prefs.getString("last_scope", "not_started") ?: "not_started"),
+            "schedule" to "Analyse hebdomadaire lorsque le téléphone est en charge; contrôle immédiat après installation ou mise à jour d'une application."
+        )
     }
 
     private fun firewallRulesPayload(): List<Map<String, Any?>> =

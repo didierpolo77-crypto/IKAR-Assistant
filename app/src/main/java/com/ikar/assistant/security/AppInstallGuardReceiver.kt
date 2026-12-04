@@ -33,6 +33,7 @@ class AppInstallGuardReceiver : BroadcastReceiver() {
         val packageName = intent.data?.schemeSpecificPart ?: return
         if (packageName == context.packageName) return
         SharedStorageBehaviorMonitor.recordPackageInstall(context)
+        InstalledAppScanScheduler.scanPackage(context, packageName)
 
         val pm = context.packageManager
         val info = try {

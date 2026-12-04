@@ -33,7 +33,7 @@ class SecurityModule {
 }
 
 const modules = <SecurityModule>[
-  SecurityModule('Antivirus local', 'SHA-256 et moteur YARA', Icons.shield_outlined, 'Analyse manuelle disponible'),
+  SecurityModule('Antivirus local', 'SHA-256, YARA et contrôle des APK installés', Icons.shield_outlined, 'Surveillance en arrière-plan'),
   SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Autorisation requise'),
   SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local'),
   SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté jusqu’à activation'),
@@ -165,12 +165,14 @@ class _ModulePageState extends State<ModulePage> {
   Map<String, dynamic>? firewallDashboard;
   List<Map<String, dynamic>> backups = [];
   List<Map<String, dynamic>> firewallRules = [];
+  Map<String, dynamic>? installedAppScanStatus;
 
   @override
   void initState() {
     super.initState();
     if (widget.module.title == 'Quarantaine') _loadBackups();
     if (widget.module.title == 'Pare-feu') _loadFirewall();
+    if (widget.module.title == 'Antivirus local') _loadInstalledAppScanStatus();
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -179,6 +181,21 @@ class _ModulePageState extends State<ModulePage> {
     catch (error) { if (mounted) setState(() => message = error.toString().replaceFirst('Exception: ', '')); }
     finally { if (mounted) setState(() => busy = false); }
   }
+
+  Future<void> _loadInstalledAppScanStatus() async {
+    try {
+      final result = await callNative('getInstalledAppScanStatus');
+      if (mounted) setState(() => installedAppScanStatus = result);
+    } catch (error) {
+      if (mounted) setState(() => message = error.toString());
+    }
+  }
+
+  Future<void> _scanInstalledApps() => _run(() async {
+    final result = await callNative('scanInstalledAppsNow');
+    await _loadInstalledAppScanStatus();
+    if (mounted) setState(() => message = result['message']?.toString() ?? 'Analyse en arrière-plan planifiée.');
+  });
 
   Future<void> _scan() => _run(() async {
     final result = await callNative('scanSelectedFile');
@@ -366,9 +383,20 @@ class _ModulePageState extends State<ModulePage> {
           child: Text(message!, style: const TextStyle(height: 1.4)),
         )),
         if (title == 'Antivirus local') ...[
-          _notice('Sélectionne un fichier. IKAR calcule son SHA-256 et lance les règles YARA locales disponibles. Cette analyse ne certifie pas l’absence de toute menace.'),
+          _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les nouvelles installations déclenchent une analyse; le contrôle complet périodique est programmé lorsque le téléphone est en charge. Les résultats heuristiques ou YARA doivent être vérifiés.'),
+          const SizedBox(height: 14),
+          _action('Analyser les applications installées', Icons.apps, _scanInstalledApps),
+          if (installedAppScanStatus != null) ...[
+            _detail('Dernière analyse', (installedAppScanStatus!['lastScanAt'] as num? ?? 0) > 0
+                ? DateTime.fromMillisecondsSinceEpoch((installedAppScanStatus!['lastScanAt'] as num).toInt()).toLocal().toString()
+                : 'Pas encore exécutée'),
+            _detail('Applications / APK examinés', '${installedAppScanStatus!['packagesScanned'] ?? 0} / ${installedAppScanStatus!['apkFilesScanned'] ?? 0}'),
+            _detail('Signalements', '${installedAppScanStatus!['detections'] ?? 0}'),
+            _detail('Non analysés', '${installedAppScanStatus!['unscanned'] ?? 0}'),
+            _notice('${installedAppScanStatus!['schedule'] ?? ''}'),
+          ],
           const SizedBox(height: 18),
-          _action('Choisir un fichier et lancer l’analyse', Icons.search, _scan),
+          _action('Analyser un fichier choisi', Icons.search, _scan),
           if (scanReport != null) ...[
             const SizedBox(height: 18),
             const Text('RAPPORT D’ANALYSE', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
