@@ -203,6 +203,21 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "listQuarantine" -> respond(result, mapOf("items" to listQuarantine()))
+                "deleteQuarantineBackup" -> {
+                    val id = call.argument<String>("id")
+                    if (id.isNullOrBlank()) {
+                        fail(result, "INVALID_BACKUP_ID", "Identifiant de sauvegarde manquant.")
+                    } else {
+                        runCatching { RansomwareRecoveryVault.delete(this, id) }
+                            .onSuccess { deleted ->
+                                if (deleted) respond(result, mapOf("deleted" to true))
+                                else fail(result, "BACKUP_NOT_FOUND", "Copie de récupération introuvable.")
+                            }
+                            .onFailure { error ->
+                                fail(result, "DELETE_BACKUP_FAILED", error.localizedMessage ?: "Suppression impossible.")
+                            }
+                    }
+                }
                 "restoreBackup" -> {
                     val id = call.argument<String>("id")
                     if (id.isNullOrBlank()) {
@@ -548,15 +563,18 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun listQuarantine(): List<Map<String, Any>> {
-        val dir = File(noBackupFilesDir, "ransomware-recovery")
-        return dir.listFiles()?.filter { it.isFile && it.extension == "ikv" }?.sortedByDescending { it.lastModified() }
-            ?.map { file ->
-                val id = file.nameWithoutExtension
-                mapOf("id" to id, "name" to File(dir, "$id.meta").takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty().ifBlank { "Sauvegarde chiffrée" },
-                    "storedBytes" to file.length(), "storedAt" to file.lastModified())
-            }.orEmpty()
-    }
+    private fun listQuarantine(): List<Map<String, Any>> =
+        RansomwareRecoveryVault.listBackups(this).map { backup ->
+            mapOf(
+                "id" to backup.id,
+                "name" to backup.originalName,
+                "sizeBytes" to backup.sizeBytes,
+                "storedBytes" to backup.sizeBytes,
+                "storedAt" to backup.storedAt,
+                "sha256" to backup.sha256,
+                "integrity" to "Chiffré — empreinte enregistrée; vérification complète lors de la restauration"
+            )
+        }
 
     private fun downloadMonitoringStatus(): Map<String, Any> {
         val prefs = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
