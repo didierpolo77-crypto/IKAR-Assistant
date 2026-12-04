@@ -261,7 +261,7 @@ class _ModulePageState extends State<ModulePage> {
           title: const Text('Nouvelle règle réseau'),
           content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
-              value: targetType,
+              initialValue: targetType,
               decoration: const InputDecoration(labelText: 'Cible'),
               items: const [
                 DropdownMenuItem(value: 'packageName', child: Text('Application (package)')),
@@ -273,7 +273,7 @@ class _ModulePageState extends State<ModulePage> {
               labelText: targetType == 'domain' ? 'exemple.com' : 'com.exemple.application',
             )),
             DropdownButtonFormField<String>(
-              value: action,
+              initialValue: action,
               decoration: const InputDecoration(labelText: 'Décision'),
               items: const [
                 DropdownMenuItem(value: 'BLOCK', child: Text('Bloquer')),
@@ -283,7 +283,7 @@ class _ModulePageState extends State<ModulePage> {
               onChanged: (value) => setDialogState(() => action = value ?? 'BLOCK'),
             ),
             DropdownButtonFormField<String>(
-              value: protocol,
+              initialValue: protocol,
               decoration: const InputDecoration(labelText: 'Protocole'),
               items: const [
                 DropdownMenuItem(value: 'ANY', child: Text('TCP + UDP')),
