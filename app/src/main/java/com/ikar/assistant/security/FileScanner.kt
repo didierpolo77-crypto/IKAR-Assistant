@@ -26,6 +26,31 @@ data class FileScanReport(
 )
 
 /**
+ * Conservative verdict policy: absence of matches is not a clean bill of health
+ * when the complete native YARA engine is unavailable.
+ */
+internal object AntivirusVerdictPolicy {
+    fun evaluate(
+        malformed: Boolean,
+        exactHashMatch: Boolean,
+        yaraMatchCount: Int,
+        urlhausMatch: Boolean,
+        otherIndicators: Boolean,
+        officialYaraAvailable: Boolean
+    ): String = when {
+        malformed -> "Fichier invalide ou non vérifiable"
+        exactHashMatch -> "Malware identifié par empreinte SHA-256 — confirmation exacte"
+        yaraMatchCount > 0 -> "Règle YARA locale déclenchée — vérification recommandée"
+        urlhausMatch -> "Correspondance avec un indicateur URLhaus — vérification recommandée"
+        otherIndicators -> "Vérification recommandée"
+        !officialYaraAvailable ->
+            "Analyse partielle — aucun indicateur trouvé par les moteurs disponibles; libyara complet indisponible"
+        else ->
+            "Aucun indicateur détecté par les moteurs exécutés — cela ne garantit pas l'absence de malware"
+    }
+}
+
+/**
  * Offline, read-only first-pass scanner for a file explicitly selected by the user.
  * A hash is an identifier, not a malware verdict. Heuristics are indicators only.
  */
@@ -177,15 +202,19 @@ object FileScanner {
                 indicators += "Le fichier n'a pas été reconnu comme une archive APK valide."
             }
 
-            val verdict = when {
-                indicators.any { it.contains("signature ZIP absente") || it.contains("n'a pas pu lire") || it.contains("pas été reconnu") } ->
-                    "Fichier invalide ou non vérifiable"
-                malwareBazaar?.exactHashMatch == true -> "Malware identifié par empreinte SHA-256 — ${malwareBazaar.family ?: "famille non renseignée"}"
-                yaraMatches.isNotEmpty() -> "Règle YARA locale déclenchée — vérification recommandée"
-                knownPayloadIndicator -> "Correspondance avec un indicateur URLhaus — vérification recommandée"
-                indicators.isNotEmpty() -> "Vérification recommandée"
-                else -> "Aucun indicateur détecté par les règles locales disponibles"
+            val malformed = indicators.any {
+                it.contains("signature ZIP absente") ||
+                    it.contains("n'a pas pu lire") ||
+                    it.contains("pas été reconnu")
             }
+            val verdict = AntivirusVerdictPolicy.evaluate(
+                malformed = malformed,
+                exactHashMatch = malwareBazaar?.exactHashMatch == true,
+                yaraMatchCount = yaraMatches.size,
+                urlhausMatch = knownPayloadIndicator,
+                otherIndicators = indicators.isNotEmpty(),
+                officialYaraAvailable = usingOfficialYara
+            )
             val engines = buildList {
                 add("SHA-256")
                 add(when {
