@@ -399,6 +399,27 @@ class _ModulePageState extends State<ModulePage> {
             _detail('Signalements', '${installedAppScanStatus!['detections'] ?? 0}'),
             _detail('Non analysés', '${installedAppScanStatus!['unscanned'] ?? 0}'),
             _detail('Analyse partielle (moteur de secours)', '${installedAppScanStatus!['partial'] ?? 0}'),
+            _notice('Périmètre : ${installedAppScanStatus!['scope'] ?? 'inconnu'}'),
+            if ((installedAppScanStatus!['detectionDetails'] as List? ?? const []).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('ÉLÉMENTS SIGNALÉS', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+              ...((installedAppScanStatus!['detectionDetails'] as List).map((item) => _notice('• $item'))),
+            ],
+            if ((installedAppScanStatus!['unscannedDetails'] as List? ?? const []).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('ÉLÉMENTS NON ANALYSÉS', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+              ...((installedAppScanStatus!['unscannedDetails'] as List).map((item) => _notice('• $item'))),
+            ],
+            if ((installedAppScanStatus!['partialDetails'] as List? ?? const []).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('ANALYSES PARTIELLES', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+              ...((installedAppScanStatus!['partialDetails'] as List).map((item) => _notice('• $item'))),
+            ],
+            TextButton.icon(
+              onPressed: busy ? null : _loadInstalledAppScanStatus,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Actualiser le rapport antivirus'),
+            ),
             _notice('${installedAppScanStatus!['schedule'] ?? ''}'),
           ],
           const SizedBox(height: 18),
