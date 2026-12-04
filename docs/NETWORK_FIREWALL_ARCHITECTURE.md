@@ -66,3 +66,11 @@ The router can apply domain rules when a hostname is present in SOCKS5 requests 
 - APK contains the intended ARMv7 native library and its license notice.
 
 Global mode remains disabled by default until these tests pass on a real Android 14 ARMv7 device.
+
+## Original-flow UID attribution adapter
+
+`AndroidFlowOwnerResolver` now wraps Android Q+ `ConnectivityManager.getConnectionOwnerUid` for TCP (6) and UDP (17). It accepts the source/destination IP bytes and ports from the original outbound packet, preserves all package names for shared UIDs, caches successful lookups for 60 seconds (maximum 2,048 tuples), and returns unknown rather than guessing when Android cannot resolve the owner.
+
+Important integration boundary: this adapter is not yet called by the VPN service or Hev. It must be called by a packet-aware hook that sees each original tuple before SOCKS translation. Reading the same TUN descriptor in a second consumer is not a safe tap because it races Hev for packets. The next native task is therefore to patch/fork the Hev packet path to emit a small flow-metadata callback (protocol, source/destination addresses and ports) before conversion, or replace Hev with a forwarding engine that exposes equivalent metadata. Only then can the callback invoke this resolver and pass the UID/package identity to `IkarNetworkPolicyEngine`.
+
+Unknown UID behavior: do not apply per-app rules to an unknown identity. Apply global domain/IP rules where possible, record attribution as unknown, and keep the existing safe forwarding behavior. A strict per-app block must not silently become a device-wide block.
