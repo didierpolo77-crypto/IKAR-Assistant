@@ -128,8 +128,6 @@ void main() {
     expect(find.textContaining('ne supprime pas automatiquement'), findsOneWidget);
     expect(find.textContaining('Aucune copie chiffrée trouvée'), findsOneWidget);
   });
-}
-
 
   testWidgets('assistant chat calls the native offline engine', (tester) async {
     const channel = MethodChannel('com.ikar.assistant/native');
