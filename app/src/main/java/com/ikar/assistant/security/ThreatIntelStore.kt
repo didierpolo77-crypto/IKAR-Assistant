@@ -21,6 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
  * row limit. The Auth-Key remains encrypted with Android Keystore AES-GCM.
  */
 object ThreatIntelStore {
+    data class HostIndicator(val host: String, val root: Boolean)
     private const val PREFS = "ikar_threat_intel"
     private const val KEY_ALIAS = "ikar_urlhaus_auth_key_v1"
     private const val ENCRYPTED_KEY = "encrypted_auth_key"
@@ -265,6 +266,20 @@ object ThreatIntelStore {
                 (indicator = ? OR (is_root = 1 AND host = ?)) LIMIT 1""",
             arrayOf(exact, host)
         ).use { it.moveToFirst() }
+    }
+
+    /** Load a compact immutable snapshot for the packet path; callers must not query SQLite per flow. */
+    fun loadHostIndicators(context: Context): List<HostIndicator> {
+        val result = mutableListOf<HostIndicator>()
+        database(context).rawQuery(
+            "SELECT DISTINCT host, is_root FROM indicators WHERE kind IN ('url', 'custom_block') AND host IS NOT NULL",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += HostIndicator(cursor.getString(0), cursor.getInt(1) == 1)
+            }
+        }
+        return result
     }
 
     fun isKnownMaliciousHost(context: Context, rawHost: String): Boolean {
