@@ -36,6 +36,7 @@ object HevNativeFlowCallback {
     }
 
     private val rulesSnapshot = AtomicReference<List<IkarNetworkPolicyEngine.Rule>>(emptyList())
+    private val hostIndicators = AtomicReference<List<ThreatIntelStore.HostIndicator>>(emptyList())
     @Volatile private var evaluator: ((OriginalFlow) -> Boolean)? = null
 
     /**
@@ -76,7 +77,12 @@ object HevNativeFlowCallback {
         rules: List<IkarNetworkPolicyEngine.Rule>
     ) {
         FirewallTelemetryStore.initialize(context.applicationContext)
-        val resolver = AndroidFlowOwnerResolver(context.applicationContext)
+        val appContext = context.applicationContext
+        val resolver = AndroidFlowOwnerResolver(appContext)
+        // Load the indicator snapshot before the tunnel starts. The native packet
+        // callback must never open SQLite or perform network I/O.
+        hostIndicators.set(ThreatIntelStore.loadHostIndicators(appContext))
+        IkarDnsHostnameCache.clear()
         rulesSnapshot.set(rules.toList())
         val gate = IkarFlowPolicyGate(engine) { packet ->
             resolver.resolve(
@@ -95,10 +101,17 @@ object HevNativeFlowCallback {
             }
         }
         evaluator = { flow ->
+            val destinationHost = IkarDnsHostnameCache.hostForIp(flow.destinationAddress)
+            val maliciousHost = destinationHost != null &&
+                hostIndicators.get().any { indicator ->
+                    destinationHost == indicator.host ||
+                        (indicator.root && destinationHost.endsWith(".${indicator.host}"))
+                }
             val evaluation = gate.evaluate(
                 tuple = flow.toPacketTuple(),
-                destinationHost = null,
-                rules = rulesSnapshot.get()
+                destinationHost = destinationHost,
+                rules = rulesSnapshot.get(),
+                knownThreat = maliciousHost
             )
             FirewallTelemetryStore.record(
                 protocol = flow.protocol,
@@ -128,6 +141,8 @@ object HevNativeFlowCallback {
     fun clearPolicyGate() {
         evaluator = null
         rulesSnapshot.set(emptyList())
+        hostIndicators.set(emptyList())
+        IkarDnsHostnameCache.clear()
     }
 
     /** Test seam; native JNI enters through the same dispatcher. */
