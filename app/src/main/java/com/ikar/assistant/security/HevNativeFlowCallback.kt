@@ -75,6 +75,7 @@ object HevNativeFlowCallback {
         engine: IkarNetworkPolicyEngine,
         rules: List<IkarNetworkPolicyEngine.Rule>
     ) {
+        FirewallTelemetryStore.initialize(context.applicationContext)
         val resolver = AndroidFlowOwnerResolver(context.applicationContext)
         rulesSnapshot.set(rules.toList())
         val gate = IkarFlowPolicyGate(engine) { packet ->
@@ -98,6 +99,18 @@ object HevNativeFlowCallback {
                 tuple = flow.toPacketTuple(),
                 destinationHost = null,
                 rules = rulesSnapshot.get()
+            )
+            FirewallTelemetryStore.record(
+                protocol = flow.protocol,
+                sourceAddress = flow.sourceAddress,
+                sourcePort = flow.sourcePort,
+                destinationAddress = flow.destinationAddress,
+                destinationPort = flow.destinationPort,
+                uid = evaluation.owner?.uid,
+                appNames = evaluation.owner?.applications?.map { it.label }.orEmpty(),
+                packageNames = evaluation.owner?.applications?.map { it.packageName }.orEmpty(),
+                allowed = evaluation.decision.action != IkarNetworkPolicyEngine.Action.BLOCK,
+                reason = evaluation.decision.reason
             )
             evaluation.decision.action != IkarNetworkPolicyEngine.Action.BLOCK
         }
