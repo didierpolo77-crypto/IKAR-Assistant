@@ -156,3 +156,4 @@ void main() {
     expect(called, isTrue);
     expect(find.text('Bonjour. Je suis le moteur natif IKAR.'), findsOneWidget);
   });
+}
