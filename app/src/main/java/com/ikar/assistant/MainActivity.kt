@@ -14,6 +14,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import com.ikar.assistant.ai.OfflineChatEngine
 import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.AppNetworkUsageMonitor
 import com.ikar.assistant.security.FileScanner
