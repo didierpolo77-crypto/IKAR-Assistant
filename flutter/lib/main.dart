@@ -172,6 +172,7 @@ class _ModulePageState extends State<ModulePage> {
   Map<String, dynamic>? installedAppScanStatus;
   Map<String, dynamic>? notificationStatus;
   Map<String, dynamic>? downloadStatus;
+  Map<String, dynamic>? storageStatus;
 
   @override
   void initState() {
@@ -181,6 +182,7 @@ class _ModulePageState extends State<ModulePage> {
     if (widget.module.title == 'Antivirus local') _loadInstalledAppScanStatus();
     if (widget.module.title == 'Notifications') _loadNotificationStatus();
     if (widget.module.title == 'Téléchargements') _loadDownloadStatus();
+    if (widget.module.title == 'Téléchargements') _loadStorageStatus();
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -203,6 +205,15 @@ class _ModulePageState extends State<ModulePage> {
     try {
       final result = await callNative('getDownloadMonitoringStatus');
       if (mounted) setState(() => downloadStatus = result);
+    } catch (error) {
+      if (mounted) setState(() => message = error.toString());
+    }
+  }
+
+  Future<void> _loadStorageStatus() async {
+    try {
+      final result = await callNative('getStorageAccessStatus');
+      if (mounted) setState(() => storageStatus = result);
     } catch (error) {
       if (mounted) setState(() => message = error.toString());
     }
@@ -481,14 +492,24 @@ class _ModulePageState extends State<ModulePage> {
           _notice('Choisis le dossier Téléchargements dans le sélecteur Android. IKAR analysera les fichiers autorisés en arrière-plan, après leur téléchargement. Ce n’est pas un blocage avant téléchargement.'),
           _detail('Accès persistant au dossier', downloadStatus?['folderAuthorized'] == true ? 'Autorisé' : 'Non autorisé'),
           _detail('Surveillance programmée', downloadStatus?['enabled'] == true ? 'Activée' : 'En attente du choix du dossier'),
-          _detail('Mode', 'SAF Android — accès limité au dossier choisi'),
+          _detail('Mode dossier', 'SAF Android — accès persistant au dossier choisi'),
+          _detail('Accès étendu à tous les fichiers partagés', storageStatus?['allFilesAccessGranted'] == true ? 'Accordé' : 'À autoriser dans Android'),
+          _detail('Périmètre', 'Stockage partagé lisible par IKAR ; dossiers privés des autres applications exclus'),
           const SizedBox(height: 18),
+          _action('Activer l’accès étendu aux fichiers', Icons.folder_special_outlined, () => _run(() async {
+            await native.invokeMethod('requestAllFilesAccess');
+            if (mounted) setState(() => message = 'Dans Android, active « Autoriser la gestion de tous les fichiers » pour IKAR, puis reviens actualiser.');
+          })),
           _action('Choisir / renouveler le dossier Téléchargements', Icons.folder_open, () => _run(() async {
             await native.invokeMethod('chooseDownloadFolder');
             if (mounted) setState(() => message = 'Sélectionne le dossier Téléchargements dans la fenêtre Android.');
             await _loadDownloadStatus();
           })),
-          _action('Actualiser l’état du stockage', Icons.refresh, _loadDownloadStatus),
+          _action('Actualiser les autorisations de stockage', Icons.refresh, () async {
+            await _loadDownloadStatus();
+            await _loadStorageStatus();
+          }),
+          _notice('Avec l’accès étendu accordé, l’audit périodique IKAR peut parcourir le stockage partagé accessible. Android bloque toujours les données privées des autres applications et certaines zones Android/data ou Android/obb. Les tâches en arrière-plan peuvent être retardées par le système ou la gestion batterie Infinix.'),
         ] else if (title == 'Quarantaine') ...[
           _notice('Le coffre conserve des copies chiffrées AES-GCM dans l’espace privé IKAR. Il ne supprime pas automatiquement le fichier original. La restauration crée un nouveau fichier.'),
           const SizedBox(height: 14),
@@ -652,11 +673,17 @@ class _ModulePageState extends State<ModulePage> {
           _detail('Service connecté', notificationStatus?['listenerConnected'] == true ? 'Connecté' : 'En attente / déconnecté'),
           _detail('Notifications reçues ou mises à jour', '${notificationStatus?['notificationsSeen'] ?? 0}'),
           _detail('Notifications retirées', '${notificationStatus?['notificationsRemoved'] ?? 0}'),
+          _detail('Notifications actuellement visibles', '${notificationStatus?['activeNotifications'] ?? 0}'),
           _detail('Événements sensibles repérés', '${notificationStatus?['sensitiveCount'] ?? 0}'),
-          _action('Autoriser / vérifier l’accès aux notifications', Icons.notifications_active, () => _run(() async {
+          _action('Autoriser la lecture des notifications des applications', Icons.notifications_active, () => _run(() async {
             await callNative('openNotificationAccessSettings');
+            if (mounted) setState(() => message = 'Dans Accès aux notifications, active IKAR. Cette autorisation permet de recevoir les événements et de lire leur contenu pour analyse locale.');
           })),
-          _action('Actualiser les événements', Icons.refresh, _loadNotificationStatus),
+          _action('Autoriser les alertes émises par IKAR', Icons.notification_add_outlined, () => _run(() async {
+            final result = await callNative('requestPostNotificationsPermission');
+            if (mounted) setState(() => message = result['granted'] == true ? 'Les notifications IKAR sont déjà autorisées.' : 'Confirme l’autorisation de notifications dans la fenêtre Android.');
+          })),
+          _action('Actualiser les événements et autorisations', Icons.refresh, _loadNotificationStatus),
           _action('Effacer l’historique local', Icons.delete_outline, () => _run(() async {
             await callNative('clearNotificationMonitorHistory');
             await _loadNotificationStatus();
