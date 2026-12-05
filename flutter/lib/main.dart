@@ -1119,13 +1119,15 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   Future<void> _loadAiStatus() async {
     try {
       final status = await callNative('getAiApiStatus');
-      if (mounted) setState(() {
-        _onlineConfigured = status['configured'] == true;
-        final provider = status['provider']?.toString();
-        if (provider == 'gemini' || provider == 'huggingface') {
-          _selectedProvider = provider!;
-        }
-      });
+      if (mounted) {
+        setState(() {
+          _onlineConfigured = status['configured'] == true;
+          final provider = status['provider']?.toString();
+          if (provider == 'gemini' || provider == 'huggingface') {
+            _selectedProvider = provider!;
+          }
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _onlineConfigured = false);
     }
