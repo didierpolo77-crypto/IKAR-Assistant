@@ -803,13 +803,23 @@ class MainActivity : FlutterActivity() {
             it.uri.toString() == rawUri && it.isReadPermission
         }
         val configured = !rawUri.isNullOrBlank() && persisted
+        val background = getSharedPreferences("ikar_background_file_monitor", MODE_PRIVATE)
+        val allFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
         return mapOf(
-            "enabled" to (configured && prefs.getBoolean("folder_monitoring_enabled", false)),
+            "enabled" to (allFiles || (configured && prefs.getBoolean("folder_monitoring_enabled", false))),
             "folderAuthorized" to configured,
             "folderPermissionPersisted" to persisted,
-            "schedule" to "WorkManager — contrôle différé, intervalle minimal Android de 15 minutes",
-            "scope" to "Uniquement le dossier partagé choisi par l’utilisateur",
-            "folderUri" to (rawUri ?: "")
+            "allFilesAccessGranted" to allFiles,
+            "schedule" to "WorkManager — contrôle périodique dès 15 minutes minimum; Android peut retarder l'exécution.",
+            "scope" to if (allFiles) "Stockage partagé accessible; les espaces privés des autres applications restent inaccessibles." else "Uniquement le dossier partagé choisi et autorisé par l’utilisateur",
+            "folderUri" to (rawUri ?: ""),
+            "lastAttemptAt" to background.getLong("last_attempt_at", 0L),
+            "lastCompletedAt" to background.getLong("last_completed_at", 0L),
+            "lastStatus" to (background.getString("last_status", "Aucune analyse en arrière-plan enregistrée.") ?: ""),
+            "lastScannedCount" to background.getInt("last_scanned_count", 0),
+            "lastFlaggedCount" to background.getInt("last_flagged_count", 0),
+            "lastUnscannedCount" to background.getInt("last_unscanned_count", 0),
+            "lastBehaviorChanges" to background.getInt("last_behavior_changes", 0)
         )
     }
 
