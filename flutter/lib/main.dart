@@ -735,10 +735,12 @@ class _SecurityHistoryPageState extends State<SecurityHistoryPage> {
           ));
         }
         final items = (snapshot.data!['items'] as List? ?? const []).map((raw) => Map<String, dynamic>.from(raw as Map)).toList();
-        if (items.isEmpty) return const Center(child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('Aucun événement enregistré pour le moment. Les analyses, événements réseau et opérations de quarantaine apparaîtront ici.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
-        ));
+        if (items.isEmpty) {
+          return const Center(child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Aucun événement enregistré pour le moment. Les analyses, événements réseau et opérations de quarantaine apparaîtront ici.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
+          ));
+        }
         return RefreshIndicator(
           onRefresh: () async { _refresh(); await _future; },
           child: ListView(padding: const EdgeInsets.all(12), children: [
