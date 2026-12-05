@@ -73,7 +73,9 @@ class YaraForgeUpdateWorker(
 
     override suspend fun doWork(): Result {
         return try {
-            NativeYaraEngine.initialize()
+            if (!NativeYaraEngine.isAvailable()) {
+                return fail("Moteur libyara natif indisponible : téléchargement Full annulé pour éviter une base non validable.")
+            }
             val release = fetchJson(RELEASE_API)
             val tag = release.optString("tag_name")
             if (tag.isBlank() || !tag.matches(Regex("[0-9]{8}"))) {
@@ -136,6 +138,7 @@ class YaraForgeUpdateWorker(
                 FileOutputStream(localRules).use { output -> input.copyTo(output) }
             }
 
+            val expandedBytes = directoryBytes(staging)
             val validation = NativeYaraEngine.validateRulesDirectory(staging)
             if (!validation.startsWith("OK:")) {
                 staging.deleteRecursively()
@@ -152,7 +155,9 @@ class YaraForgeUpdateWorker(
                 .putInt("rule_files", validatedFiles)
                 .putLong("updated_at", System.currentTimeMillis())
                 .putString("sha256", actualDigest)
-                .putString("status", "Base YARA Forge $tag installée et validée par libyara : $validatedFiles fichiers de règles.")
+                .putLong("archive_bytes", downloaded.first)
+                .putLong("expanded_bytes", expandedBytes)
+                .putString("status", "Base YARA Forge $tag installée et validée par libyara : $validatedFiles fichiers de règles, " + (expandedBytes / (1024L * 1024L)) + " Mio décompressés.")
                 .apply()
             Result.success()
         } catch (error: java.io.IOException) {
@@ -294,6 +299,9 @@ class YaraForgeUpdateWorker(
         }
         return ruleFiles
     }
+
+    private fun directoryBytes(directory: File): Long =
+        directory.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     /** Count decompressed bytes even for ignored ZIP entries to prevent hidden ZIP bombs. */
     private fun drainEntry(zip: ZipInputStream, currentExpandedBytes: Long): Long {
