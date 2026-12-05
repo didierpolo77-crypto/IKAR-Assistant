@@ -33,6 +33,9 @@ import com.ikar.assistant.security.IkarNetworkPolicyEngine
 import com.ikar.assistant.security.InstalledAppScanScheduler
 import com.ikar.assistant.security.MalwareBazaarStore
 import com.ikar.assistant.security.MalwareBazaarSyncScheduler
+import com.ikar.assistant.security.MalwareBazaarIntelStore
+import com.ikar.assistant.security.ThreatIntelStore
+import com.ikar.assistant.security.ThreatIntelScheduler
 import com.ikar.assistant.security.NativeYaraEngine
 import com.ikar.assistant.security.RansomwareRecoveryVault
 import com.ikar.assistant.security.SecurityCenter
@@ -175,6 +178,51 @@ class MainActivity : FlutterActivity() {
                 "getDeviceInfo" -> respond(result, deviceInfo())
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getYaraDatabaseStatus" -> respond(result, YaraForgeRulesStatus.diagnostic(this))
+                "getThreatIntelStatus" -> io.execute {
+                    try {
+                        val payload = mapOf(
+                            "malwareBazaarCount" to MalwareBazaarIntelStore.count(this),
+                            "malwareBazaarLastSync" to MalwareBazaarIntelStore.lastSuccessfulSync(this),
+                            "malwareBazaarStatus" to MalwareBazaarIntelStore.status(this),
+                            "malwareBazaarKeyConfigured" to MalwareBazaarStore.hasAuthKey(this),
+                            "urlhausUrlCount" to ThreatIntelStore.indicatorCount(this),
+                            "urlhausHashCount" to ThreatIntelStore.hashCount(this),
+                            "urlhausLastSync" to ThreatIntelStore.lastUpdatedAt(this),
+                            "urlhausStatus" to ThreatIntelStore.updateStatus(this),
+                            "urlhausKeyConfigured" to ThreatIntelStore.hasAuthKey(this)
+                        )
+                        mainHandler.post { respond(result, payload) }
+                    } catch (error: Exception) {
+                        mainHandler.post { fail(result, "THREAT_INTEL_STATUS_FAILED", error.localizedMessage ?: "État des bases indisponible.") }
+                    }
+                }
+                "saveMalwareBazaarAuthKey" -> {
+                    val key = call.argument<String>("key")?.trim().orEmpty()
+                    if (key.length < 16) fail(result, "INVALID_MALWAREBAZAAR_KEY", "Auth-Key MalwareBazaar trop courte.")
+                    else {
+                        MalwareBazaarStore.saveAuthKey(this, key)
+                        MalwareBazaarSyncScheduler.updateNow(this)
+                        respond(result, mapOf("saved" to true, "message" to "Clé MalwareBazaar enregistrée dans Android Keystore ; synchronisation programmée."))
+                    }
+                }
+                "updateMalwareBazaarNow" -> {
+                    MalwareBazaarSyncScheduler.updateNow(this)
+                    respond(result, mapOf("scheduled" to MalwareBazaarStore.hasAuthKey(this), "message" to "Synchronisation MalwareBazaar programmée si une clé est configurée."))
+                }
+                "saveUrlhausAuthKey" -> {
+                    val key = call.argument<String>("key")?.trim().orEmpty()
+                    if (key.length < 16) fail(result, "INVALID_URLHAUS_KEY", "Auth-Key URLhaus trop courte.")
+                    else {
+                        ThreatIntelStore.saveAuthKey(this, key)
+                        ThreatIntelScheduler.enable(this)
+                        ThreatIntelScheduler.updateNow(this)
+                        respond(result, mapOf("saved" to true, "message" to "Clé URLhaus enregistrée dans Android Keystore ; synchronisation programmée."))
+                    }
+                }
+                "updateUrlhausNow" -> {
+                    ThreatIntelScheduler.updateNow(this)
+                    respond(result, mapOf("scheduled" to ThreatIntelStore.hasAuthKey(this), "message" to "Synchronisation URLhaus programmée si une clé est configurée."))
+                }
                 "updateYaraDatabaseNow" -> {
                     YaraForgeRulesScheduler.updateNow(this)
                     respond(result, mapOf("scheduled" to true, "message" to "Mise à jour YARA Forge Full mise en file d'attente."))
