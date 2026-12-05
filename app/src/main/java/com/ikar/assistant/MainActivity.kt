@@ -821,20 +821,24 @@ class MainActivity : FlutterActivity() {
         when (requestCode) {
             downloadFolderRequestCode -> {
                 if (resultCode != RESULT_OK) return
-                val treeUri = data?.data ?: run {
+                val resultIntent = data ?: return
+                val treeUri = resultIntent.data ?: run {
                     getSharedPreferences("ikar_security_center", MODE_PRIVATE).edit()
                         .putBoolean("folder_monitoring_enabled", false)
                         .putString("last_storage_error", "Le sélecteur Android n'a retourné aucun dossier.")
                         .apply()
                     return
                 }
-                val readFlag = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                val readFlag = resultIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
                 val prefs = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
                 try {
                     if (readFlag == 0) throw SecurityException("Android n'a pas accordé le droit de lecture du dossier.")
                     contentResolver.takePersistableUriPermission(treeUri, readFlag)
-                    val readable = contentResolver.query(treeUri, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
-                    if (!readable) throw SecurityException("Le dossier a été autorisé, mais Android refuse sa lecture.")
+                    val selectedFolder = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, treeUri)
+                    if (selectedFolder == null || !selectedFolder.exists() || !selectedFolder.canRead()) {
+                        throw SecurityException("Le dossier a été autorisé, mais Android refuse sa lecture.")
+                    }
+                    selectedFolder.listFiles()
                     prefs.edit().putString("monitored_folder_uri", treeUri.toString())
                         .putBoolean("folder_monitoring_enabled", true).remove("last_storage_error").apply()
                     FolderAuditScheduler.enable(this)
