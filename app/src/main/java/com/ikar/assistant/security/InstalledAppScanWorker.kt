@@ -178,6 +178,7 @@ class InstalledAppScanWorker(
 
             if (summary.hasDetections || summary.unscanned.isNotEmpty() || summary.partial.isNotEmpty()) {
                 notifySummary(summary, targetPackage)
+                AntivirusVoiceAnnouncer.announce(applicationContext, summary)
             }
             Result.success()
         } catch (error: SecurityException) {
