@@ -83,7 +83,7 @@ class FolderAuditWorker(
             val alert = report.alert || downloadScan.hasAlerts
             if (alert) {
                 val details = buildList {
-                    if (report.alert) add("Anti-ransomware : ajouts ${report.added}, modifications ${report.modified}, suppressions ${report.removed}, extensions suspectes ${report.suspiciousNames.size}.")
+                    if (report.alert) add("Anti-ransomware : ${report.message} Ajouts ${report.added}, modifications ${report.modified}, suppressions ${report.removed}, extensions suspectes ${report.suspiciousNames.size}.")
                     if (downloadScan.flagged.isNotEmpty()) add("Fichiers avec indicateurs : ${downloadScan.flagged.joinToString("; ")}")
                     if (downloadScan.unscanned.isNotEmpty()) add("Fichiers non analysés : ${downloadScan.unscanned.joinToString("; ")}")
                 }.joinToString(" ")
