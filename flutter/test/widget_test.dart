@@ -78,6 +78,9 @@ void main() {
             'malwareBazaarKeyConfigured': false, 'urlhausUrlCount': 0,
             'urlhausHashCount': 0, 'urlhausLastSync': 0,
             'urlhausStatus': 'Pas encore synchronisée', 'urlhausKeyConfigured': false,
+            'threatFoxCount': 0, 'threatFoxActiveCount': 0,
+            'threatFoxLastSync': 0, 'threatFoxStatus': 'Pas encore synchronisée',
+            'threatFoxKeyConfigured': false,
           }};
         default:
           return null;
