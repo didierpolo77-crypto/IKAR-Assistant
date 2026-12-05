@@ -141,7 +141,7 @@ class IkarSafeBrowserActivity : Activity() {
                         val target = request.url.toString()
                         val host = normalizeHost(request.url.host.orEmpty())
                         if (host == null || isIpLiteralHost(host) ||
-                            runCatching { ThreatIntelStore.isKnownMaliciousHost(this@IkarSafeBrowserActivity, host) || ThreatFoxStore.isKnownDomain(this@IkarSafeBrowserActivity, host, 70) || ThreatFoxStore.isKnownUrl(this@IkarSafeBrowserActivity, request.url.toString(), 70) || ThreatFoxStore.isKnownUrl(this@IkarSafeBrowserActivity, target, 70) }.getOrDefault(false)
+                            runCatching { ThreatIntelStore.isKnownMaliciousHost(this@IkarSafeBrowserActivity, host) || ThreatFoxStore.isKnownDomain(this@IkarSafeBrowserActivity, host, 70) || ThreatFoxStore.isKnownUrl(this@IkarSafeBrowserActivity, target, 70) }.getOrDefault(false)
                         ) {
                             status.text = "Destination bloquée : domaine invalide, IP directe ou menace connue."
                             Toast.makeText(this@IkarSafeBrowserActivity, "Domaine malveillant connu bloqué par IKAR.", Toast.LENGTH_LONG).show()
@@ -165,7 +165,7 @@ class IkarSafeBrowserActivity : Activity() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
                     val host = normalizeHost(request.url.host.orEmpty())
                     if (!request.isForMainFrame && (host == null || isIpLiteralHost(host) ||
-                        runCatching { ThreatIntelStore.isKnownMaliciousHost(this@IkarSafeBrowserActivity, host) || ThreatFoxStore.isKnownDomain(this@IkarSafeBrowserActivity, host, 70) }.getOrDefault(false))
+                        runCatching { ThreatIntelStore.isKnownMaliciousHost(this@IkarSafeBrowserActivity, host) || ThreatFoxStore.isKnownDomain(this@IkarSafeBrowserActivity, host, 70) || ThreatFoxStore.isKnownUrl(this@IkarSafeBrowserActivity, request.url.toString(), 70) }.getOrDefault(false))
                     ) {
                         val total = blockedThreatRequests.incrementAndGet()
                         mainHandler.post {
