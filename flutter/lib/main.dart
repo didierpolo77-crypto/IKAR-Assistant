@@ -1019,48 +1019,6 @@ class DiagnosticPage extends StatelessWidget {
   );
 }
 
-class AssistantChatPage extends StatefulWidget {
-  const AssistantChatPage({super.key});
-  @override
-  State<AssistantChatPage> createState() => _AssistantChatPageState();
-}
-
-class _AssistantChatPageState extends State<AssistantChatPage> {
-  final _controller = TextEditingController();
-  final _scrollController = ScrollController();
-  final List<Map<String, String>> _messages = [];
-  bool _busy = false;
-  bool _onlineConfigured = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadAiStatus();
-  }
-
-  Future<void> _loadAiStatus() async {
-    try {
-      final status = await callNative('getAiApiStatus');
-      if (mounted) setState(() => _onlineConfigured = status['configured'] == true);
-    } catch (_) {
-      if (mounted) setState(() => _onlineConfigured = false);
-    }
-  }
-
-  Future<void> _configureApiToken() async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const ApiTokenSettingsPage()),
-    );
-    if (!mounted) return;
-    if (saved == true) {
-      await _loadAiStatus();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
-      );
-    }
-  }
-
 class ApiTokenSettingsPage extends StatefulWidget {
   const ApiTokenSettingsPage({super.key});
 
@@ -1108,27 +1066,14 @@ class _ApiTokenSettingsPageState extends State<ApiTokenSettingsPage> {
         children: [
           const Icon(Icons.key, color: green, size: 42),
           const SizedBox(height: 16),
-          const Text(
-            'Jeton API IKAR',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
+          const Text('Jeton API IKAR', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          const Text(
-            'Saisis le jeton Bearer configuré sur ton serveur. Il sera transmis au stockage sécurisé Android.',
-            style: TextStyle(color: muted, height: 1.4),
-          ),
+          const Text('Saisis le jeton Bearer configuré sur ton serveur. Il sera transmis au stockage sécurisé Android.',
+            style: TextStyle(color: muted, height: 1.4)),
           const SizedBox(height: 18),
-          TextField(
-            controller: _tokenController,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            enabled: !_saving,
-            decoration: const InputDecoration(
-              labelText: 'Jeton API IKAR',
-              border: OutlineInputBorder(),
-            ),
-          ),
+          TextField(controller: _tokenController, obscureText: true, autocorrect: false,
+            enableSuggestions: false, enabled: !_saving,
+            decoration: const InputDecoration(labelText: 'Jeton API IKAR', border: OutlineInputBorder())),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: const TextStyle(color: Colors.redAccent)),
@@ -1139,8 +1084,7 @@ class _ApiTokenSettingsPageState extends State<ApiTokenSettingsPage> {
             icon: _saving
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.save),
-            label: Text(_saving ? 'Enregistrement…' : 'Enregistrer le jeton'),
-          ),
+            label: Text(_saving ? 'Enregistrement…' : 'Enregistrer le jeton')),
         ],
       ),
     ),
@@ -1176,49 +1120,15 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   }
 
   Future<void> _configureApiToken() async {
-    final controller = TextEditingController();
-    final token = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Connexion au modèle IA'),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(
-            labelText: 'Jeton API IKAR',
-            hintText: 'Bearer token configuré dans Vercel',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Enregistrer'),
-          ),
-        ],
-      ),
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const ApiTokenSettingsPage()),
     );
-    controller.dispose();
-    if (token == null || token.isEmpty) {
-      return;
-    }
-    try {
-      await callNative('saveAiApiToken', {'token': token});
-      await _loadAiStatus();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
-        );
-      }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Connexion non configurée : $error')),
-        );
-      }
-    }
+    if (!mounted || saved != true) return;
+    await _loadAiStatus();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
+    );
   }
 
   @override
