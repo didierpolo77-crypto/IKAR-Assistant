@@ -1068,8 +1068,11 @@ class _ApiTokenSettingsPageState extends State<ApiTokenSettingsPage> {
           const SizedBox(height: 16),
           const Text('Jeton API IKAR', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          const Text('Saisis le jeton Bearer configuré sur ton serveur. Il sera transmis au stockage sécurisé Android.',
+          const Text('Saisis le jeton Bearer IKAR_API_TOKEN défini dans les variables de Vercel. Ce jeton est enregistré dans le stockage sécurisé Android.',
             style: TextStyle(color: muted, height: 1.4)),
+          const SizedBox(height: 8),
+          const Text('Important : ne saisis pas HF_TOKEN ici. La clé Hugging Face doit rester uniquement dans les variables secrètes de Vercel ; IKAR l’utilise côté serveur.',
+            style: TextStyle(color: Color(0xFFFFD18A), height: 1.4, fontSize: 12)),
           const SizedBox(height: 18),
           TextField(controller: _tokenController, obscureText: true, autocorrect: false,
             enableSuggestions: false, enabled: !_saving,
@@ -1103,6 +1106,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   final List<Map<String, String>> _messages = [];
   bool _busy = false;
   bool _onlineConfigured = false;
+  bool _testingConnection = false;
 
   @override
   void initState() {
@@ -1116,6 +1120,25 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
       if (mounted) setState(() => _onlineConfigured = status['configured'] == true);
     } catch (_) {
       if (mounted) setState(() => _onlineConfigured = false);
+    }
+  }
+
+  Future<void> _testConnection() async {
+    if (_testingConnection) return;
+    setState(() => _testingConnection = true);
+    try {
+      final result = await callNative('testAiConnection');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Connexion Vercel + modèle IA confirmée (${result['model'] ?? 'modèle distant'}).')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Test de connexion échoué : ${error.toString().replaceFirst('Exception: ', '')}')),
+      );
+    } finally {
+      if (mounted) setState(() => _testingConnection = false);
     }
   }
 
@@ -1201,11 +1224,26 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
         width: double.infinity,
         color: panel,
         padding: const EdgeInsets.all(12),
-        child: Text(
-          _onlineConfigured
-            ? 'Modèle IA en ligne configuré via Vercel + Hugging Face. En cas de panne réseau, IKAR utilise son moteur local.'
-            : 'Mode hors connexion actif. Appuie sur l’icône nuage pour configurer le jeton API et activer le modèle IA en ligne.',
-          style: const TextStyle(color: muted, fontSize: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _onlineConfigured
+                ? 'Modèle IA en ligne configuré via Vercel + Hugging Face. En cas de panne réseau, IKAR utilise son moteur local.'
+                : 'Mode hors connexion actif. Appuie sur l’icône nuage pour configurer le jeton API et activer le modèle IA en ligne.',
+              style: const TextStyle(color: muted, fontSize: 12),
+            ),
+            if (_onlineConfigured) Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _testingConnection ? null : _testConnection,
+                icon: _testingConnection
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.network_check),
+                label: Text(_testingConnection ? 'Test en cours…' : 'Tester la connexion'),
+              ),
+            ),
+          ],
         ),
       ),
       Expanded(

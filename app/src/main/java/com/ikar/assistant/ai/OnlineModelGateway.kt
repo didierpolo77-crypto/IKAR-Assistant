@@ -71,8 +71,8 @@ data class BackendHealth(
  */
 object IkarOnlineModelGateway {
     private const val BASE_URL = "https://ikar-cloudflare-worker-v4gl.vercel.app"
-    private const val ENDPOINT = "$BASE_URL/v1/chat"
-    private const val HEALTH_ENDPOINT = "$BASE_URL/health"
+    private const val ENDPOINT = "$BASE_URL/api/v1/chat"
+    private const val HEALTH_ENDPOINT = "$BASE_URL/api/health"
     private const val MAX_API_RESPONSE_BYTES = 1_048_576
 
     private fun readBoundedResponse(stream: InputStream?, sourceName: String): String =
@@ -158,7 +158,7 @@ object IkarOnlineModelGateway {
                 status = json.optString("status", "inconnu"),
                 authenticationConfigured = json.optBoolean("authentication_configured", false),
                 modelConfigured = json.optBoolean("model_configured", false),
-                providerTokenConfigured = json.optBoolean("hf_token_configured", false)
+                providerTokenConfigured = json.optBoolean("provider_token_configured", json.optBoolean("hf_token_configured", false))
             )
         } finally {
             connection.disconnect()
