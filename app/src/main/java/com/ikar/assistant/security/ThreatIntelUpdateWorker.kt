@@ -72,14 +72,17 @@ class ThreatIntelUpdateWorker(
             }
 
             val activeUrls = linkedSetOf<String>()
+            val explicitlyOfflineUrls = linkedSetOf<String>()
             val urlItems = urlRoot.optJSONArray("urls")
             if (urlItems != null) {
                 for (index in 0 until urlItems.length()) {
                     val item = urlItems.optJSONObject(index) ?: continue
-                    val url = item.optString("url")
-                    if (item.optString("url_status") == "online" &&
-                        (url.startsWith("http://") || url.startsWith("https://"))
-                    ) activeUrls += url
+                    val url = item.optString("url").trim()
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+                    when (item.optString("url_status").lowercase()) {
+                        "online" -> activeUrls += url
+                        "offline" -> explicitlyOfflineUrls += url
+                    }
                 }
             }
 
@@ -93,11 +96,11 @@ class ThreatIntelUpdateWorker(
                 }
             }
 
-            ThreatIntelStore.replaceActiveUrls(applicationContext, activeUrls)
+            ThreatIntelStore.mergeActiveUrls(applicationContext, activeUrls, explicitlyOfflineUrls)
             ThreatIntelStore.mergeKnownSha256(applicationContext, hashes)
             ThreatIntelStore.setUpdateStatus(
                 applicationContext,
-                "Mise à jour réussie : ${activeUrls.size} URLs actives et ${hashes.size} empreintes SHA-256."
+                "Mise à jour OK : ${activeUrls.size} URLs en ligne ajoutées/actualisées, ${explicitlyOfflineUrls.size} URLs explicitement hors ligne retirées, ${ThreatIntelStore.indicatorCount(applicationContext)} URL(s) conservée(s), ${hashes.size} empreintes reçues."
             )
             Result.success()
         } catch (_: AuthRejected) {
