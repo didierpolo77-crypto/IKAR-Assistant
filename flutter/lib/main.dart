@@ -666,7 +666,7 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
     final presets=<String,Map<String,dynamic>>{
       'balanced':{'notifyCritical':true,'notifyHigh':true,'notifyModerate':true,'notifyInfo':false,'scanFrequency':'daily'},
       'reinforced':{'notifyCritical':true,'notifyHigh':true,'notifyModerate':true,'notifyInfo':true,'scanFrequency':'twiceDaily'},
-      'strict':{'notifyCritical':true,'notifyHigh':true,'notifyModerate':true,'notifyInfo':true,'scanFrequency':'onDemand'},
+      'strict':{'notifyCritical':true,'notifyHigh':true,'notifyModerate':true,'notifyInfo':true,'scanFrequency':'twiceDaily'},
       'custom':<String,dynamic>{}
     };
     final next={...values,'profile':p,...presets[p]!};setState(()=>values=next);_save(next);
@@ -684,7 +684,7 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
         groupValue: values['profile'] as String,
         onChanged: (v) { if (v != null) _profile(v); },
         child: Column(children: [
-          ...[('balanced','Équilibré','Usage quotidien'),('reinforced','Renforcé','Alertes et contrôles plus fréquents'),('strict','Strict','Toutes les catégories d’alertes activées'),('custom','Personnalisé','Réglages individuels')].map((p)=>RadioListTile<String>(
+          ...[('balanced','Équilibré','Usage quotidien'),('reinforced','Renforcé','Alertes et contrôles plus fréquents'),('strict','Strict','Toutes les alertes et analyses deux fois par jour'),('custom','Personnalisé','Réglages individuels')].map((p)=>RadioListTile<String>(
             value:p.$1,title:Text(p.$2),subtitle:Text(p.$3,style:const TextStyle(color:muted,fontSize:12))
           )),
         ]),
@@ -697,14 +697,14 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
       const Divider(),const Text('PRÉFÉRENCES',style:TextStyle(color:green,fontWeight:FontWeight.bold)),
       _toggle('sound','Son','Préférence sonore des alertes'),
       _toggle('vibration','Vibration','Préférence de vibration'),
-      _toggle('announceByVoice','Annonce vocale','Préférence enregistrée, moteur vocal requis'),
+      _toggle('announceByVoice','Annonce vocale','Préférence enregistrée ; annonces automatiques pas encore reliées au moteur vocal'),
       DropdownButtonFormField<String>(
         initialValue:values['scanFrequency'] as String,decoration:const InputDecoration(labelText:'Fréquence des analyses planifiées'),
         items:const [DropdownMenuItem(value:'daily',child:Text('Quotidienne')),DropdownMenuItem(value:'twiceDaily',child:Text('Deux fois par jour')),DropdownMenuItem(value:'onDemand',child:Text('À la demande'))],
         onChanged:(v){if(v!=null){final next={...values,'scanFrequency':v};setState(()=>values=next);_save(next);}}
       ),
       const SizedBox(height:14),
-      const Text('Les réglages sont stockés localement. Les profils modifient les préférences et catégories d’alertes ; les protections nécessitant une permission Android ou un service réseau restent soumises à leur activation distincte.',style:TextStyle(color:muted,fontSize:12,height:1.4))
+      const Text('Les réglages sont stockés localement. Équilibré planifie une analyse quotidienne, Renforcé et Strict deux analyses par jour ; À la demande désactive la planification automatique. Les profils règlent les alertes et la fréquence, mais ne remplacent pas les autorisations Android ni l’activation des services réseau. Les annonces vocales restent une préférence en attente de raccordement au moteur vocal.',style:TextStyle(color:muted,fontSize:12,height:1.4))
     ])
   );
 }

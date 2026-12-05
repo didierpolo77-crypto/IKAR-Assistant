@@ -53,9 +53,10 @@ object InstalledAppScanScheduler {
             return
         }
         val intervalHours = if (frequency == "twiceDaily") 12L else 24L
+        // Do not require a charger: otherwise periodic protection silently waits
+        // until the phone is plugged in, even for the Strict profile.
         val constraints = Constraints.Builder()
             .setRequiresBatteryNotLow(true)
-            .setRequiresCharging(true)
             .build()
         val request = PeriodicWorkRequestBuilder<InstalledAppScanWorker>(intervalHours, TimeUnit.HOURS)
             .setConstraints(constraints)

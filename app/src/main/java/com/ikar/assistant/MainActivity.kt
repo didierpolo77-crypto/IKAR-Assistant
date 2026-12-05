@@ -116,11 +116,15 @@ class MainActivity : FlutterActivity() {
     private fun saveProtectionSettings(settings: Map<String, Any?>) {
         val prefs = getSharedPreferences("ikar_protection_settings", MODE_PRIVATE)
         prefs.edit().apply {
-            (settings["profile"] as? String)?.let { putString("profile", it) }
+            (settings["profile"] as? String)
+                ?.takeIf { it in setOf("balanced", "reinforced", "strict", "custom") }
+                ?.let { putString("profile", it) }
             listOf("notifyCritical", "notifyHigh", "notifyModerate", "notifyInfo", "sound", "vibration", "announceByVoice").forEach { key ->
                 (settings[key] as? Boolean)?.let { putBoolean(key, it) }
             }
-            (settings["scanFrequency"] as? String)?.let { putString("scanFrequency", it) }
+            (settings["scanFrequency"] as? String)
+                ?.takeIf { it in setOf("daily", "twiceDaily", "onDemand") }
+                ?.let { putString("scanFrequency", it) }
         }.apply()
         InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
     }
