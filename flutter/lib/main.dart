@@ -818,7 +818,7 @@ class DiagnosticPage extends StatelessWidget {
           _row('Fichiers présents sur disque', '${yara['ruleFilesOnDisk']}'),
           _row('Fichiers validés par libyara', '${yara['validatedRuleFiles']}'),
           _row('Taille décompressée', '${((yara['expandedBytes'] as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} Mio'),
-          _row('Empreinte SHA-256', (yara['sha256'] as String?)?.isNotEmpty == true ? (yara['sha256'] as String).substring(0, 16) + '…' : 'Non disponible'),
+          _row('Empreinte SHA-256', (yara['sha256'] as String?)?.isNotEmpty == true ? '${(yara['sha256'] as String).substring(0, 16)}…' : 'Non disponible'),
           Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${yara['status'] ?? 'État de la base indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
           FilledButton.icon(onPressed: () async {
             await native.invokeMethod('updateYaraDatabaseNow');
