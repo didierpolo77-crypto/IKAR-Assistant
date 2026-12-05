@@ -495,7 +495,14 @@ class _ModulePageState extends State<ModulePage> {
           _detail('Mode dossier', 'SAF Android — accès persistant au dossier choisi'),
           _detail('Accès étendu à tous les fichiers partagés', storageStatus?['allFilesAccessGranted'] == true ? 'Accordé' : 'À autoriser dans Android'),
           _detail('Périmètre', 'Stockage partagé lisible par IKAR ; dossiers privés des autres applications exclus'),
+          if ((downloadStatus?['lastError'] as String? ?? '').isNotEmpty)
+            _notice('Dernière erreur d’autorisation : ${downloadStatus!['lastError']}'),
           const SizedBox(height: 18),
+          _action('Tester réellement la lecture du stockage', Icons.fact_check_outlined, () => _run(() async {
+            final result = await callNative('diagnoseStorageAccess');
+            await _loadDownloadStatus();
+            if (mounted) setState(() => message = 'Test stockage : ${result['readable'] == true ? 'dossier accessible' : 'accès impossible'} · ${result['scope']} · ${result['childrenFound']} élément(s) · ${result['detail']}');
+          })),
           _action('Activer l’accès étendu aux fichiers', Icons.folder_special_outlined, () => _run(() async {
             await native.invokeMethod('requestAllFilesAccess');
             if (mounted) setState(() => message = 'Dans Android, active « Autoriser la gestion de tous les fichiers » pour IKAR, puis reviens actualiser.');
