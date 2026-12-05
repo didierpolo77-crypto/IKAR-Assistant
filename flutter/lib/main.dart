@@ -832,7 +832,8 @@ class DiagnosticPage extends StatelessWidget {
     final downloads = await callNative('getDownloadMonitoringStatus');
     final storage = await callNative('getStorageAccessStatus');
     final threatIntel = await callNative('getThreatIntelStatus');
-    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'threatIntel': threatIntel};
+    final runtime = await callNative('getRuntimeAccessStatus');
+    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'threatIntel': threatIntel, 'runtime': runtime};
   }
 
   @override
@@ -855,6 +856,7 @@ class DiagnosticPage extends StatelessWidget {
         final downloads = d['downloads'] as Map<String, dynamic>;
         final storage = d['storage'] as Map<String, dynamic>;
         final threatIntel = d['threatIntel'] as Map<String, dynamic>;
+        final runtime = d['runtime'] as Map<String, dynamic>;
         return ListView(padding: const EdgeInsets.all(20), children: [
           const Text('APPAREIL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Android API', '${device['androidSdk']}'),
@@ -911,15 +913,20 @@ class DiagnosticPage extends StatelessWidget {
             await native.invokeMethod('updateThreatFoxNow');
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation ThreatFox programmée.')));
           }, icon: const Icon(Icons.sync), label: const Text('Synchroniser ThreatFox')),
-          _row('Notifications', security['notificationListenerEnabled'] == true ? 'Autorisées' : 'Non autorisées'),
-          _row('Statistiques d’utilisation', security['usageAccessGranted'] == true ? 'Autorisées' : 'Non autorisées'),
-          _row('Accès étendu au stockage', storage['allFilesAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
+          const SizedBox(height: 16),
+          const Text('FONCTIONNEMENT EN ARRIÈRE-PLAN', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('Optimisation batterie', runtime['batteryOptimizationExempt'] == true ? 'IKAR exempté' : 'Optimisation Android active'),
+          _row('Mode économie d’énergie', runtime['powerSaveMode'] == true ? 'Activé' : 'Désactivé'),
+          _row('Notifications Android', runtime['postNotificationsGranted'] == true ? 'Autorisation accordée' : 'Autorisation refusée'),
+          _row('Service de lecture notifications', runtime['notificationListenerEnabled'] == true ? 'Autorisé' : 'Non autorisé'),
+          _row('Accès au stockage partagé', storage['allFilesAccessGranted'] == true ? 'Étendu autorisé' : 'SAF recommandé'),
           _row('Dossier téléchargements', downloads['enabled'] == true ? 'Surveillance planifiée' : 'Non configuré'),
           _row('Pare-feu DNS', firewall['dnsFirewallRunning'] == true ? 'Actif' : 'Arrêté'),
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: () async { await native.invokeMethod('requestAllFilesAccess'); }, icon: const Icon(Icons.folder_open), label: const Text('Autoriser l’accès étendu au stockage')),
-          FilledButton.icon(onPressed: () async { await native.invokeMethod('openNotificationAccessSettings'); }, icon: const Icon(Icons.notifications), label: const Text('Configurer les notifications')),
+          FilledButton.icon(onPressed: () async { await native.invokeMethod('openBatteryOptimizationSettings'); }, icon: const Icon(Icons.battery_saver), label: const Text('Vérifier les restrictions batterie Android')),
+          FilledButton.icon(onPressed: () async { await native.invokeMethod('openNotificationAccessSettings'); }, icon: const Icon(Icons.notifications), label: const Text('Configurer la lecture des notifications')),
           FilledButton.icon(onPressed: () async { await native.invokeMethod('openUsageAccessSettings'); }, icon: const Icon(Icons.query_stats), label: const Text('Configurer les statistiques')),
+          const Text('Le choix SAF du dossier Téléchargements est préférable à l’accès global. L’accès étendu est facultatif et ne permet jamais de lire les données privées des autres applications.', style: TextStyle(color: muted, height: 1.4)),
           const SizedBox(height: 16),
           const Text('Les autorisations et états techniques ne garantissent pas une protection complète du téléphone. Les limites Android sont conservées.', style: TextStyle(color: muted, height: 1.4)),
         ]);
