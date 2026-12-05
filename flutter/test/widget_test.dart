@@ -71,6 +71,12 @@ void main() {
             'scope': 'Stockage partagé accessible',
             'limitations': ['Zones privées Android inaccessibles'],
           }};
+        case 'getStartupDiagnostics':
+          return {'ok': true, 'data': {
+            'lastSuccessfulStep': 'test', 'lastFailedStep': '',
+            'failureCount': 0, 'bootFailureCount': 0,
+            'lastBootFailedStep': '',
+          }};
         case 'getRuntimeAccessStatus':
           return {'ok': true, 'data': {
             'androidSdk': 34, 'batteryOptimizationExempt': false,
