@@ -122,6 +122,31 @@ object ThreatFoxStore {
   val normalized=scheme+"://"+host+port+uri.rawPath.orEmpty()+(uri.rawQuery?.let{"?"+it}?: "")
   return db(c).rawQuery("SELECT 1 FROM iocs WHERE ioc_type='url' AND value=? AND confidence>=? AND expires_at>? LIMIT 1",arrayOf(normalized,minConfidence.coerceIn(0,100).toString(),System.currentTimeMillis().toString())).use{it.moveToFirst()}
  }
+ /** Load active, high-confidence domain/URL indicators for synchronous tunnel checks. */
+ fun loadHostIndicators(c:Context,minConfidence:Int=70):List<ThreatIntelStore.HostIndicator>{
+  val now=System.currentTimeMillis()
+  val result=linkedMapOf<String,ThreatIntelStore.HostIndicator>()
+  db(c).rawQuery(
+   "SELECT value,ioc_type FROM iocs WHERE confidence>=? AND expires_at>? AND ioc_type IN ('domain','url')",
+   arrayOf(minConfidence.coerceIn(0,100).toString(),now.toString())
+  ).use{cursor->
+   while(cursor.moveToNext()){
+    val value=cursor.getString(0)?:continue
+    val type=cursor.getString(1)?:continue
+    val host=if(type=="domain") normalizeDomain(value) else runCatching{
+     val uri=java.net.URI(value)
+     if(uri.scheme?.lowercase(java.util.Locale.ROOT) in setOf("http","https") && uri.rawUserInfo==null)
+      uri.host?.let(::normalizeDomain) else null
+    }.getOrNull()
+    if(!host.isNullOrBlank()){
+     val root=type=="domain"
+     val previous=result[host]
+     result[host]=ThreatIntelStore.HostIndicator(host,root || previous?.root==true)
+    }
+   }
+  }
+  return result.values.toList()
+ }
  fun lastSync(c:Context)=c.getSharedPreferences(PREF,0).getLong("last_success",0L)
  fun status(c:Context)=c.getSharedPreferences(PREF,0).getString("status","Aucune synchronisation ThreatFox effectuée.")?:""
  fun record(c:Context,s:String){c.getSharedPreferences(PREF,0).edit().putLong("last_attempt",System.currentTimeMillis()).putString("status",s.take(220)).apply()}
