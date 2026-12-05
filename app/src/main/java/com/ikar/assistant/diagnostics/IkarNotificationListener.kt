@@ -9,6 +9,8 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Observes notifications from every other installed app after the user grants
@@ -53,6 +55,7 @@ class IkarNotificationListener : NotificationListenerService() {
         val appLabel = applicationLabel(sbn.packageName)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val count = prefs.getInt("notifications_seen", 0) + 1
+        appendPrivateHistory(prefs, sbn.packageName, appLabel, classification, "posted")
         prefs.edit()
             .putLong("last_seen_at", System.currentTimeMillis())
             .putString("last_source_package", sbn.packageName)
@@ -81,6 +84,10 @@ class IkarNotificationListener : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val appLabel = applicationLabel(sbn.packageName)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        appendPrivateHistory(
+            prefs, sbn.packageName, appLabel,
+            "Notification retirée — contenu non conservé", "removed"
+        )
         prefs.edit()
             .putLong("last_removed_at", System.currentTimeMillis())
             .putString("last_removed_package", sbn.packageName)
@@ -93,6 +100,32 @@ class IkarNotificationListener : NotificationListenerService() {
             "${prefs.getInt("notifications_removed", 0)} notification(s) retirée(s) enregistrée(s).",
             stableAlertId(sbn.packageName, removed = true)
         )
+    }
+
+    private fun appendPrivateHistory(
+        prefs: android.content.SharedPreferences,
+        sourcePackage: String,
+        appLabel: String,
+        classification: String,
+        eventType: String
+    ) {
+        val history = runCatching {
+            JSONArray(prefs.getString("history_json", "[]") ?: "[]")
+        }.getOrDefault(JSONArray())
+        history.put(JSONObject().apply {
+            put("timestamp", System.currentTimeMillis())
+            put("packageName", sourcePackage.take(180))
+            put("appLabel", appLabel.take(100))
+            put("classification", classification.take(100))
+            put("eventType", eventType)
+        })
+        // Keep a small local-only ring buffer. Notification titles, bodies and OTPs are never saved.
+        val bounded = JSONArray()
+        val first = (history.length() - HISTORY_LIMIT).coerceAtLeast(0)
+        for (index in first until history.length()) {
+            history.optJSONObject(index)?.let { bounded.put(it) }
+        }
+        prefs.edit().putString("history_json", bounded.toString()).apply()
     }
 
     private fun applicationLabel(packageName: String): String =
@@ -142,6 +175,7 @@ class IkarNotificationListener : NotificationListenerService() {
     companion object {
         private const val PREFS = "ikar_notification_privacy"
         private const val ALERT_CHANNEL = "ikar_all_app_notifications"
+        private const val HISTORY_LIMIT = 150
 
         internal fun classifyNotification(title: String, body: String): String {
             val text = (title + " " + body).lowercase(Locale.ROOT)
