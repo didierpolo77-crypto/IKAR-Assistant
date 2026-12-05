@@ -115,10 +115,10 @@ object ThreatFoxStore {
  }
  fun isKnownUrl(c:Context,rawUrl:String,minConfidence:Int=70):Boolean{
   val uri=runCatching{java.net.URI(rawUrl.trim()).normalize()}.getOrNull()?:return false
-  if(uri.scheme?.lowercase() !in setOf("http","https")||uri.host.isNullOrBlank()||uri.rawUserInfo!=null)return false
+  val scheme=uri.scheme?.lowercase(java.util.Locale.ROOT)?:return false
   val host=normalizeDomain(uri.host)?:return false
-  val port=if(uri.port>=0)":\u0024{uri.port}" else ""
-  val normalized=uri.scheme.lowercase()+"://"+host+port+uri.rawPath.orEmpty()+(uri.rawQuery?.let{"?"+it}?: "")
+  val port=if(uri.port>=0) ":"+uri.port else ""
+  val normalized=scheme+"://"+host+port+uri.rawPath.orEmpty()+(uri.rawQuery?.let{"?"+it}?: "")
   return db(c).rawQuery("SELECT 1 FROM iocs WHERE ioc_type='url' AND value=? AND confidence>=? AND expires_at>? LIMIT 1",arrayOf(normalized,minConfidence.coerceIn(0,100).toString(),System.currentTimeMillis().toString())).use{it.moveToFirst()}
  }
  fun lastSync(c:Context)=c.getSharedPreferences(PREF,0).getLong("last_success",0L)
