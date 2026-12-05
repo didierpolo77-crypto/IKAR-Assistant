@@ -20,6 +20,8 @@ import io.flutter.plugin.common.MethodChannel
 import com.ikar.assistant.ai.OfflineChatEngine
 import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.AppNetworkUsageMonitor
+import com.ikar.assistant.security.AntivirusScanHistory
+import com.ikar.assistant.security.FileQuarantineStore
 import com.ikar.assistant.security.FileScanner
 import com.ikar.assistant.security.FirewallTelemetryStore
 import com.ikar.assistant.security.HevNativeFlowCallback
@@ -206,6 +208,16 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) {
                         mainHandler.post {
                             fail(result, "FIREWALL_DASHBOARD_FAILED", error.localizedMessage ?: "Tableau de bord indisponible.")
+                        }
+                    }
+                }
+                "getSecurityHistory" -> io.execute {
+                    try {
+                        val payload = securityHistory()
+                        mainHandler.post { respond(result, payload) }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            fail(result, "SECURITY_HISTORY_FAILED", error.localizedMessage ?: "Historique de sécurité indisponible.")
                         }
                     }
                 }
@@ -702,6 +714,59 @@ class MainActivity : FlutterActivity() {
             "policyGateInstalled" to HevNativeFlowCallback.isPolicyGateInstalled(),
             "hevTunnelRunning" to HevSocks5TunnelBridge.isRunning()
         )
+    }
+
+    private fun securityHistory(): Map<String, Any> {
+        val items = mutableListOf<Map<String, Any>>()
+        fun add(type: String, timestamp: Long, title: String, detail: String, sha256: String? = null) {
+            if (timestamp <= 0L) return
+            val item = mutableMapOf<String, Any>(
+                "type" to type,
+                "timestamp" to timestamp,
+                "title" to title.take(180),
+                "detail" to detail.take(500)
+            )
+            if (!sha256.isNullOrBlank()) item["sha256"] = sha256
+            items += item
+        }
+
+        AntivirusScanHistory.list(this).forEach { entry ->
+            add("antivirus", entry.time, entry.name, "${entry.verdict} · Moteurs : ${entry.engines}", entry.sha256)
+        }
+        val flowHistory = FirewallTelemetryStore.snapshot()["history"] as? List<*> ?: emptyList<Any>()
+        flowHistory.forEach { raw ->
+            val event = raw as? Map<*, *> ?: return@forEach
+            val timestamp = (event["timestamp"] as? Number)?.toLong() ?: 0L
+            val app = event["app"]?.toString().orEmpty().ifBlank { "Application non identifiée" }
+            val decision = event["decision"]?.toString().orEmpty()
+            val protocol = event["protocol"]?.toString().orEmpty()
+            val destination = "${event["destinationAddress"] ?: "IP inconnue"}:${event["destinationPort"] ?: "?"}"
+            val domain = event["destinationHost"]?.toString().orEmpty()
+            val reason = event["reason"]?.toString().orEmpty()
+            add("firewall", timestamp, "$app · $decision", "$protocol · $destination · ${domain.ifBlank { "Domaine inconnu" }} · $reason")
+        }
+        FileQuarantineStore.list(this).forEach { item ->
+            add("quarantine", item.createdAt, item.name, "Copie chiffrée en quarantaine · ${item.size} octets", item.sha256)
+        }
+        RansomwareRecoveryVault.listBackups(this).forEach { backup ->
+            add("recovery", backup.storedAt, backup.originalName, "Copie de récupération chiffrée · ${backup.sizeBytes} octets", backup.sha256)
+        }
+
+        val scanPrefs = getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+        val lastScan = scanPrefs.getLong("last_scan_at", 0L)
+        if (lastScan > 0L) {
+            val details = buildString {
+                append("${scanPrefs.getInt("last_packages_scanned", 0)} applications · ")
+                append("${scanPrefs.getInt("last_apk_files_scanned", 0)} APK examinés · ")
+                append("${scanPrefs.getInt("last_detection_count", 0)} signalements · ")
+                append("${scanPrefs.getInt("last_unscanned_count", 0)} non analysés · ")
+                append("${scanPrefs.getInt("last_partial_count", 0)} analyses partielles")
+            }
+            add("scan_summary", lastScan, "Dernière analyse des applications installées", details)
+        }
+
+        val sorted = items.sortedByDescending { it["timestamp"] as Long }.take(200)
+        return mapOf("items" to sorted, "count" to sorted.size, "limit" to 200)
     }
 
     private fun firewallStatus(): Map<String, Any> {

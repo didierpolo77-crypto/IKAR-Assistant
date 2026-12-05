@@ -408,7 +408,7 @@ class _ModulePageState extends State<ModulePage> {
           child: Text(message!, style: const TextStyle(height: 1.4)),
         )),
         if (title == 'Antivirus local') ...[
-          _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les nouvelles installations déclenchent une analyse; le contrôle complet périodique est programmé lorsque le téléphone est en charge. Les résultats heuristiques ou YARA doivent être vérifiés.'),
+          _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les nouvelles installations déclenchent une analyse; le contrôle complet périodique suit la fréquence du profil et ne nécessite pas que le téléphone soit branché. Les résultats heuristiques ou YARA doivent être vérifiés.'),
           const SizedBox(height: 14),
           _action('Analyser les applications installées', Icons.apps, _scanInstalledApps),
           if (installedAppScanStatus != null) ...[
@@ -697,20 +697,73 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
       const Divider(),const Text('PRÉFÉRENCES',style:TextStyle(color:green,fontWeight:FontWeight.bold)),
       _toggle('sound','Son','Préférence sonore des alertes'),
       _toggle('vibration','Vibration','Préférence de vibration'),
-      _toggle('announceByVoice','Annonce vocale','Préférence enregistrée ; annonces automatiques pas encore reliées au moteur vocal'),
+      _toggle('announceByVoice','Annonce vocale','Annonce en français des alertes activées si le moteur vocal Android est disponible'),
       DropdownButtonFormField<String>(
         initialValue:values['scanFrequency'] as String,decoration:const InputDecoration(labelText:'Fréquence des analyses planifiées'),
         items:const [DropdownMenuItem(value:'daily',child:Text('Quotidienne')),DropdownMenuItem(value:'twiceDaily',child:Text('Deux fois par jour')),DropdownMenuItem(value:'onDemand',child:Text('À la demande'))],
         onChanged:(v){if(v!=null){final next={...values,'scanFrequency':v};setState(()=>values=next);_save(next);}}
       ),
       const SizedBox(height:14),
-      const Text('Les réglages sont stockés localement. Équilibré planifie une analyse quotidienne, Renforcé et Strict deux analyses par jour ; À la demande désactive la planification automatique. Les profils règlent les alertes et la fréquence, mais ne remplacent pas les autorisations Android ni l’activation des services réseau. Les annonces vocales restent une préférence en attente de raccordement au moteur vocal.',style:TextStyle(color:muted,fontSize:12,height:1.4))
+      const Text('Les réglages sont stockés localement. Équilibré planifie une analyse quotidienne, Renforcé et Strict deux analyses par jour ; À la demande désactive la planification automatique. Les profils règlent les alertes et la fréquence, mais ne remplacent pas les autorisations Android ni l’activation des services réseau. Les annonces vocales utilisent la synthèse française Android lorsque celle-ci est installée et disponible.',style:TextStyle(color:muted,fontSize:12,height:1.4))
     ])
   );
 }
-class SecurityHistoryPage extends StatelessWidget {
+class SecurityHistoryPage extends StatefulWidget {
   const SecurityHistoryPage({super.key});
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Historique de sécurité')),body:const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('Les historiques antivirus, quarantaine et pare-feu restent consultables dans leurs modules respectifs. La centralisation complète dans un journal unique reste à réaliser.',textAlign:TextAlign.center,style:TextStyle(color:muted)))));
+  @override State<SecurityHistoryPage> createState() => _SecurityHistoryPageState();
+}
+class _SecurityHistoryPageState extends State<SecurityHistoryPage> {
+  late Future<Map<String, dynamic>> _future;
+  @override void initState() { super.initState(); _future = _load(); }
+  Future<Map<String, dynamic>> _load() => callNative('getSecurityHistory');
+  void _refresh() => setState(() => _future = _load());
+
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Historique de sécurité'), actions: [
+      IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'Actualiser')
+    ]),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError || !snapshot.hasData) return Center(child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('Historique indisponible : ${snapshot.error ?? "erreur inconnue"}', textAlign: TextAlign.center),
+        ));
+        final items = (snapshot.data!['items'] as List? ?? const []).map((raw) => Map<String, dynamic>.from(raw as Map)).toList();
+        if (items.isEmpty) return const Center(child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Aucun événement enregistré pour le moment. Les analyses, événements réseau et opérations de quarantaine apparaîtront ici.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
+        ));
+        return RefreshIndicator(
+          onRefresh: () async { _refresh(); await _future; },
+          child: ListView(padding: const EdgeInsets.all(12), children: [
+            Text('${items.length} événements récents · historique local', style: const TextStyle(color: muted)),
+            const SizedBox(height: 8),
+            ...items.map((item) {
+              final type = item['type'] as String? ?? '';
+              final icon = switch (type) {
+                'antivirus' => Icons.shield_outlined,
+                'firewall' => Icons.security,
+                'quarantine' => Icons.lock_outline,
+                'recovery' => Icons.backup_outlined,
+                'scan_summary' => Icons.fact_check_outlined,
+                _ => Icons.info_outline,
+              };
+              final timestamp = (item['timestamp'] as num?)?.toInt() ?? 0;
+              final time = timestamp > 0 ? DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal().toString() : 'Date inconnue';
+              return Card(color: panel, child: ListTile(
+                leading: Icon(icon, color: green),
+                title: Text(item['title']?.toString() ?? 'Événement de sécurité'),
+                subtitle: Text('${item['detail'] ?? ''}\n$time'),
+                isThreeLine: true,
+              ));
+            }),
+          ]),
+        );
+      },
+    ),
+  );
 }
 class DiagnosticPage extends StatelessWidget {
   const DiagnosticPage({super.key});
