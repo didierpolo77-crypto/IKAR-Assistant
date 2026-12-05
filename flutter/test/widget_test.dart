@@ -71,6 +71,14 @@ void main() {
             'scope': 'Stockage partagé accessible',
             'limitations': ['Zones privées Android inaccessibles'],
           }};
+        case 'getThreatIntelStatus':
+          return {'ok': true, 'data': {
+            'malwareBazaarCount': 0, 'malwareBazaarLastSync': 0,
+            'malwareBazaarStatus': 'Pas encore synchronisée',
+            'malwareBazaarKeyConfigured': false, 'urlhausUrlCount': 0,
+            'urlhausHashCount': 0, 'urlhausLastSync': 0,
+            'urlhausStatus': 'Pas encore synchronisée', 'urlhausKeyConfigured': false,
+          }};
         default:
           return null;
       }
