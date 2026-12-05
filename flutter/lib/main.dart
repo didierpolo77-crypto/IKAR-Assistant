@@ -699,7 +699,7 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
       _toggle('vibration','Vibration','Préférence de vibration'),
       _toggle('announceByVoice','Annonce vocale','Préférence enregistrée, moteur vocal requis'),
       DropdownButtonFormField<String>(
-        value:values['scanFrequency'] as String,decoration:const InputDecoration(labelText:'Fréquence des analyses planifiées'),
+        initialValue:values['scanFrequency'] as String,decoration:const InputDecoration(labelText:'Fréquence des analyses planifiées'),
         items:const [DropdownMenuItem(value:'daily',child:Text('Quotidienne')),DropdownMenuItem(value:'twiceDaily',child:Text('Deux fois par jour')),DropdownMenuItem(value:'onDemand',child:Text('À la demande'))],
         onChanged:(v){if(v!=null){final next={...values,'scanFrequency':v};setState(()=>values=next);_save(next);}}
       ),
