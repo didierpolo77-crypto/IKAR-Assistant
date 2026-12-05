@@ -776,10 +776,11 @@ class DiagnosticPage extends StatelessWidget {
   Future<Map<String, dynamic>> _load() async {
     final device = await callNative('getDeviceInfo');
     final security = await callNative('getSecurityCapabilities');
+    final yara = await callNative('getYaraDatabaseStatus');
     final firewall = await callNative('getFirewallStatus');
     final downloads = await callNative('getDownloadMonitoringStatus');
     final storage = await callNative('getStorageAccessStatus');
-    return {'device': device, 'security': security, 'firewall': firewall, 'downloads': downloads, 'storage': storage};
+    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage};
   }
 
   @override
@@ -797,6 +798,7 @@ class DiagnosticPage extends StatelessWidget {
         final d = snapshot.data!;
         final device = d['device'] as Map<String, dynamic>;
         final security = d['security'] as Map<String, dynamic>;
+        final yara = d['yara'] as Map<String, dynamic>;
         final firewall = d['firewall'] as Map<String, dynamic>;
         final downloads = d['downloads'] as Map<String, dynamic>;
         final storage = d['storage'] as Map<String, dynamic>;
@@ -809,6 +811,19 @@ class DiagnosticPage extends StatelessWidget {
           const Text('MOTEURS ET AUTORISATIONS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('YARA natif', security['yaraNativeAvailable'] == true ? 'Disponible' : 'Indisponible'),
           _row('Fichiers de règles YARA', '${security['yaraRuleFiles']}'),
+          const SizedBox(height: 8),
+          const Text('BASE YARA FORGE FULL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('Base installée et moteur actif', yara['installed'] == true ? 'Oui' : 'Non vérifié'),
+          _row('Version installée', (yara['version'] as String?)?.isNotEmpty == true ? '${yara['version']}' : 'Aucune'),
+          _row('Fichiers présents sur disque', '${yara['ruleFilesOnDisk']}'),
+          _row('Fichiers validés par libyara', '${yara['validatedRuleFiles']}'),
+          _row('Taille décompressée', '${((yara['expandedBytes'] as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} Mio'),
+          _row('Empreinte SHA-256', (yara['sha256'] as String?)?.isNotEmpty == true ? (yara['sha256'] as String).substring(0, 16) + '…' : 'Non disponible'),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${yara['status'] ?? 'État de la base indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
+          FilledButton.icon(onPressed: () async {
+            await native.invokeMethod('updateYaraDatabaseNow');
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mise à jour YARA Forge Full programmée. Actualise le diagnostic après son exécution.')));
+          }, icon: const Icon(Icons.sync), label: const Text('Actualiser la base YARA Forge')),
           _row('Notifications', security['notificationListenerEnabled'] == true ? 'Autorisées' : 'Non autorisées'),
           _row('Statistiques d’utilisation', security['usageAccessGranted'] == true ? 'Autorisées' : 'Non autorisées'),
           _row('Accès étendu au stockage', storage['allFilesAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
