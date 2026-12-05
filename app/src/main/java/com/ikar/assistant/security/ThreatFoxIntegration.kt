@@ -116,6 +116,7 @@ object ThreatFoxStore {
  fun isKnownUrl(c:Context,rawUrl:String,minConfidence:Int=70):Boolean{
   val uri=runCatching{java.net.URI(rawUrl.trim()).normalize()}.getOrNull()?:return false
   val scheme=uri.scheme?.lowercase(java.util.Locale.ROOT)?:return false
+  if(scheme !in setOf("http","https")||uri.host.isNullOrBlank()||uri.rawUserInfo!=null)return false
   val host=normalizeDomain(uri.host)?:return false
   val port=if(uri.port>=0) ":"+uri.port else ""
   val normalized=scheme+"://"+host+port+uri.rawPath.orEmpty()+(uri.rawQuery?.let{"?"+it}?: "")
