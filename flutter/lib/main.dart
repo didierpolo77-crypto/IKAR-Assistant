@@ -860,7 +860,8 @@ class DiagnosticPage extends StatelessWidget {
     final storage = await callNative('getStorageAccessStatus');
     final threatIntel = await callNative('getThreatIntelStatus');
     final runtime = await callNative('getRuntimeAccessStatus');
-    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'threatIntel': threatIntel, 'runtime': runtime};
+    final startup = await callNative('getStartupDiagnostics');
+    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'threatIntel': threatIntel, 'runtime': runtime, 'startup': startup};
   }
 
   @override
@@ -884,7 +885,25 @@ class DiagnosticPage extends StatelessWidget {
         final storage = d['storage'] as Map<String, dynamic>;
         final threatIntel = d['threatIntel'] as Map<String, dynamic>;
         final runtime = d['runtime'] as Map<String, dynamic>;
+        final startup = d['startup'] as Map<String, dynamic>;
+        final lastFailure = (startup['lastFailedStep'] as String? ?? '').trim();
+        final lastBootFailure = (startup['lastBootFailedStep'] as String? ?? '').trim();
         return ListView(padding: const EdgeInsets.all(20), children: [
+          const Text('DÉMARRAGE IKAR', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('Dernière étape réussie', (startup['lastSuccessfulStep'] as String?)?.isNotEmpty == true ? '${startup['lastSuccessfulStep']}' : 'Aucune enregistrée'),
+          _row('Échecs de démarrage', '${startup['failureCount'] ?? 0}'),
+          _row('Dernière étape en échec', lastFailure.isNotEmpty ? lastFailure : 'Aucun échec enregistré'),
+          if (lastFailure.isNotEmpty) Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text('${startup['lastFailureType'] ?? ''} — ${startup['lastFailureMessage'] ?? ''}', style: const TextStyle(color: muted, height: 1.3)),
+          ),
+          _row('Échecs de tâches après redémarrage', '${startup['bootFailureCount'] ?? 0}'),
+          _row('Dernière tâche en échec après redémarrage', lastBootFailure.isNotEmpty ? lastBootFailure : 'Aucune enregistrée'),
+          if (lastBootFailure.isNotEmpty) Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text('${startup['lastBootFailureType'] ?? ''} — ${startup['lastBootFailureMessage'] ?? ''}', style: const TextStyle(color: muted, height: 1.3)),
+          ),
+          const SizedBox(height: 16),
           const Text('APPAREIL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Android API', '${device['androidSdk']}'),
           _row('Version IKAR', '${device['appVersion']}'),
