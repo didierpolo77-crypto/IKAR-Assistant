@@ -1009,10 +1009,33 @@ class DiagnosticPage extends StatelessWidget {
     controller.dispose();
     if (key == null || key.isEmpty) return;
     try {
-      await callNative(method, {'key': key});
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title enregistrée de façon chiffrée.')));
+      final saved = await callNative(method, {'key': key});
+      if (saved['saved'] != true || saved['verified'] != true) {
+        throw Exception('Android n’a pas confirmé la relecture de la clé chiffrée.');
+      }
+      final message = (saved['message'] as String?)?.trim();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(message?.isNotEmpty == true
+              ? message!
+              : '$title enregistrée et vérifiée.'),
+        ));
+      }
+    } on PlatformException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text('Erreur Android ${error.code} : ${error.message ?? "détail indisponible"}'),
+        ));
+      }
     } catch (error) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Enregistrement impossible : $error')));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text('Enregistrement impossible : $error'),
+        ));
+      }
     }
   }
 
