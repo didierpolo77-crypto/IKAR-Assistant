@@ -1122,7 +1122,9 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
       if (mounted) setState(() {
         _onlineConfigured = status['configured'] == true;
         final provider = status['provider']?.toString();
-        if (provider == 'gemini' || provider == 'huggingface') _selectedProvider = provider!;
+        if (provider == 'gemini' || provider == 'huggingface') {
+          _selectedProvider = provider!;
+        }
       });
     } catch (_) {
       if (mounted) setState(() => _onlineConfigured = false);
@@ -1261,7 +1263,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
-              value: _selectedProvider,
+              initialValue: _selectedProvider,
               decoration: const InputDecoration(
                 labelText: 'Fournisseur IA',
                 border: OutlineInputBorder(),
