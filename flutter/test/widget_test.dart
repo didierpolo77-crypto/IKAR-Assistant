@@ -236,4 +236,40 @@ void main() {
     expect(called, isTrue);
     expect(find.text('Bonjour. Je suis le moteur natif IKAR.'), findsOneWidget);
   });
+
+  testWidgets('assistant API token is saved from dedicated settings page', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    var saveCalled = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getAiApiStatus':
+          return {'ok': true, 'data': {'configured': saveCalled}};
+        case 'saveAiApiToken':
+          saveCalled = true;
+          expect(call.arguments['token'], 'test-token-123');
+          return {'ok': true, 'data': {'saved': true}};
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const MaterialApp(home: AssistantChatPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Configurer le modèle IA'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Connexion au modèle IA'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'test-token-123');
+    await tester.tap(find.text('Enregistrer le jeton'));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(saveCalled, isTrue);
+    expect(find.text('Jeton enregistré dans le stockage chiffré Android.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
 }
