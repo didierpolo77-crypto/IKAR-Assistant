@@ -22,7 +22,8 @@ data class FileScanReport(
     val verdict: String,
     val updateAssessment: String? = null,
     val malwareBazaar: MalwareBazaarReport? = null,
-    val engines: List<String> = emptyList()
+    val engines: List<String> = emptyList(),
+    val apkComponentFindings: List<String> = emptyList()
 )
 
 /**
@@ -156,18 +157,41 @@ object FileScanner {
             var apkVersionCode: Long? = null
             var targetSdk: Int? = null
             var certificateSha256: String? = null
+            var apkComponentFindings: List<String> = emptyList()
             val sensitive = mutableListOf<String>()
             if (isApk) {
                 @Suppress("DEPRECATION")
                 val info = context.packageManager.getPackageArchiveInfo(
                     temp.absolutePath,
                     PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA or
+                        PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or
+                        PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS or
                         (if (android.os.Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
                 )
                 if (info == null) {
                     indicators += "Android n'a pas pu lire le manifeste de cet APK."
                 } else {
                     packageName = info.packageName
+                    apkComponentFindings = ApkComponentRiskAnalyzer.assess(
+                        buildList {
+                            info.activities.orEmpty().forEach {
+                                add(ApkComponentRiskAnalyzer.Component(it.name, "activité", it.exported, it.permission))
+                            }
+                            info.services.orEmpty().forEach {
+                                add(ApkComponentRiskAnalyzer.Component(it.name, "service", it.exported, it.permission))
+                            }
+                            info.receivers.orEmpty().forEach {
+                                add(ApkComponentRiskAnalyzer.Component(it.name, "récepteur", it.exported, it.permission))
+                            }
+                            info.providers.orEmpty().forEach { provider ->
+                                val permission = listOfNotNull(
+                                    provider.permission, provider.readPermission, provider.writePermission
+                                ).filter { it.isNotBlank() }.distinct().joinToString(", ").ifBlank { null }
+                                add(ApkComponentRiskAnalyzer.Component(provider.name, "fournisseur", provider.exported, permission))
+                            }
+                        }
+                    )
+                    apkComponentFindings.forEach { indicators += it }
                     apkVersionName = info.versionName
                     apkVersionCode = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
                     targetSdk = info.applicationInfo?.targetSdkVersion
@@ -245,7 +269,8 @@ object FileScanner {
                 verdict = verdict,
                 updateAssessment = updateAssessment,
                 malwareBazaar = malwareBazaar,
-                engines = engines
+                engines = engines,
+                apkComponentFindings = apkComponentFindings
             )
         } finally {
             temp.delete()

@@ -171,17 +171,17 @@ object SecurityCenter {
         }
         val changed = added + modified + removed
         val baselineExists = oldText != null
-        val alert = baselineExists && (
-            suspicious.isNotEmpty() || removed >= 10 || modified >= 20 ||
-                changed >= 30 || (inspected > 0 && changed >= 15 && changed * 100 / inspected >= 20)
+        val behavior = RansomwareActivityPolicy.assess(
+            baselineExists = baselineExists,
+            inspected = inspected,
+            added = added,
+            modified = modified,
+            removed = removed,
+            suspiciousNames = suspicious
         )
+        val alert = behavior.alert
         prefs.edit().putString(folderSnapshotKey, current.toString()).apply()
-        val message = when {
-            !baselineExists -> "Référence créée. Les prochains audits compareront les ajouts, modifications et suppressions."
-            suspicious.isNotEmpty() -> "ALERTE : extension associée à un chiffrement suspect détectée. Vérifie les fichiers sans les ouvrir."
-            alert -> "ALERTE : volume inhabituel de changements détecté. IKAR ne peut pas confirmer un ransomware ; vérifie immédiatement les fichiers et sauvegardes."
-            else -> "Aucun changement massif détecté lors de cet audit."
-        }
+        val message = behavior.message
         return FolderRiskReport(
             inspected, changed, suspicious.distinct().take(20), message,
             added = added, modified = modified, removed = removed, alert = alert
