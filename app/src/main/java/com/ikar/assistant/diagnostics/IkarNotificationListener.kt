@@ -63,6 +63,7 @@ class IkarNotificationListener : NotificationListenerService() {
             .putLong("last_event_at", System.currentTimeMillis())
             .putBoolean("listener_connected", true)
             .putInt("notifications_seen", count)
+            .putInt("active_notifications", runCatching { activeNotifications?.count { it.packageName != packageName } ?: 0 }.getOrDefault(0))
             .putInt(
                 "sensitive_count",
                 prefs.getInt("sensitive_count", 0) +
@@ -93,6 +94,7 @@ class IkarNotificationListener : NotificationListenerService() {
             .putString("last_removed_package", sbn.packageName)
             .putLong("last_removed_event_at", System.currentTimeMillis())
             .putInt("notifications_removed", prefs.getInt("notifications_removed", 0) + 1)
+            .putInt("active_notifications", runCatching { activeNotifications?.count { it.packageName != packageName } ?: 0 }.getOrDefault(0))
             .apply()
 
         postIkarAlert(
