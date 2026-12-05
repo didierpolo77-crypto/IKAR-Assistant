@@ -725,11 +725,15 @@ class _SecurityHistoryPageState extends State<SecurityHistoryPage> {
     body: FutureBuilder<Map<String, dynamic>>(
       future: _future,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError || !snapshot.hasData) return Center(child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text('Historique indisponible : ${snapshot.error ?? "erreur inconnue"}', textAlign: TextAlign.center),
-        ));
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError || !snapshot.hasData) {
+          return Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('Historique indisponible : ${snapshot.error ?? "erreur inconnue"}', textAlign: TextAlign.center),
+          ));
+        }
         final items = (snapshot.data!['items'] as List? ?? const []).map((raw) => Map<String, dynamic>.from(raw as Map)).toList();
         if (items.isEmpty) return const Center(child: Padding(
           padding: EdgeInsets.all(24),
