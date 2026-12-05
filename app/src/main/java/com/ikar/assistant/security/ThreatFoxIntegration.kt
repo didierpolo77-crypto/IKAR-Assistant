@@ -1,0 +1,140 @@
+package com.ikar.assistant.security
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.work.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Isolated ThreatFox IOC database. Only metadata is stored; no malware samples. */
+object ThreatFoxStore {
+ data class Ioc(val id:String,val value:String,val type:String,val threat:String?,val malware:String?,val confidence:Int,val firstSeen:String?,val lastSeen:String?,val reference:String?,val tags:List<String>)
+ private const val PREF="ikar_threatfox"
+ private const val ALIAS="ikar_threatfox_key_v1"
+ @Volatile private var helper:Db?=null
+ private class Db(c:Context):SQLiteOpenHelper(c.applicationContext,"ikar_threatfox_iocs.db",null,1){
+  override fun onCreate(d:SQLiteDatabase){
+   d.execSQL("CREATE TABLE iocs(id TEXT PRIMARY KEY,value TEXT NOT NULL,ioc_type TEXT NOT NULL,threat TEXT,malware TEXT,confidence INTEGER NOT NULL,first_seen TEXT,last_seen TEXT,reference TEXT,tags TEXT,expires_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)")
+   d.execSQL("CREATE INDEX idx_tf_value ON iocs(value)")
+   d.execSQL("CREATE INDEX idx_tf_expiry ON iocs(expires_at)")
+  }
+  override fun onUpgrade(d:SQLiteDatabase,o:Int,n:Int)=Unit
+ }
+ private fun db(c:Context):SQLiteDatabase { val h=helper?:synchronized(this){helper?:Db(c).also{helper=it}};return h.writableDatabase }
+ private fun secret():SecretKey {
+  val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+  (ks.getKey(ALIAS,null) as? SecretKey)?.let{return it}
+  val g=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore")
+  g.init(KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
+  return g.generateKey()
+ }
+ fun saveKey(c:Context,s:String){
+  require(s.trim().length>=16)
+  val x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.ENCRYPT_MODE,secret())
+  val b=x.iv+x.doFinal(s.trim().toByteArray(Charsets.UTF_8))
+  c.getSharedPreferences(PREF,0).edit().putString("auth",Base64.encodeToString(b,Base64.NO_WRAP)).apply()
+ }
+ fun hasKey(c:Context)=c.getSharedPreferences(PREF,0).contains("auth")
+ fun readKey(c:Context):String?{
+  val raw=c.getSharedPreferences(PREF,0).getString("auth",null)?:return null
+  return runCatching{val b=Base64.decode(raw,Base64.NO_WRAP);require(b.size>12);val x=Cipher.getInstance("AES/GCM/NoPadding");x.init(Cipher.DECRYPT_MODE,secret(),GCMParameterSpec(128,b.copyOfRange(0,12)));String(x.doFinal(b.copyOfRange(12,b.size)),Charsets.UTF_8)}.getOrNull()
+ }
+ fun merge(c:Context,items:List<Ioc>):Int{
+  if(items.isEmpty())return 0
+  val d=db(c);var added=0;d.beginTransaction()
+  try{
+   val now=System.currentTimeMillis()
+   items.distinctBy{it.id}.forEach{v->
+    if(v.id.isBlank()||v.value.isBlank()||v.type.isBlank())return@forEach
+    val exists=d.rawQuery("SELECT 1 FROM iocs WHERE id=?",arrayOf(v.id)).use{it.moveToFirst()}
+    val expiry=parseDate(v.firstSeen)?.plus(180L*24*60*60*1000)?:now+180L*24*60*60*1000
+    val row=ContentValues().apply{
+     put("id",v.id);put("value",v.value);put("ioc_type",v.type);put("threat",v.threat);put("malware",v.malware)
+     put("confidence",v.confidence.coerceIn(0,100));put("first_seen",v.firstSeen);put("last_seen",v.lastSeen)
+     put("reference",v.reference);put("tags",v.tags.distinct().take(40).joinToString("|"));put("expires_at",expiry);put("updated_at",now)
+    }
+    d.insertWithOnConflict("iocs",null,row,SQLiteDatabase.CONFLICT_REPLACE);if(!exists)added++
+   }
+   d.setTransactionSuccessful()
+  }finally{d.endTransaction()}
+  return added
+ }
+ private fun parseDate(s:String?):Long?=runCatching{java.time.LocalDateTime.parse(s?.replace(" UTC",""),java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()}.getOrNull()
+ private fun countQuery(d:SQLiteDatabase,q:String,args:Array<String>?=null)=d.rawQuery(q,args).use{if(it.moveToFirst())it.getInt(0) else 0}
+ fun count(c:Context)=countQuery(db(c),"SELECT COUNT(*) FROM iocs")
+ fun activeCount(c:Context)=countQuery(db(c),"SELECT COUNT(*) FROM iocs WHERE expires_at > ?",arrayOf(System.currentTimeMillis().toString()))
+ fun lastSync(c:Context)=c.getSharedPreferences(PREF,0).getLong("last_success",0L)
+ fun status(c:Context)=c.getSharedPreferences(PREF,0).getString("status","Aucune synchronisation ThreatFox effectuée.")?:""
+ fun record(c:Context,s:String){c.getSharedPreferences(PREF,0).edit().putLong("last_attempt",System.currentTimeMillis()).putString("status",s.take(220)).apply()}
+ fun success(c:Context,received:Int,added:Int){
+  val message="OK : "+received+" IOC reçus, "+added+" nouveaux ; "+count(c)+" conservés, "+activeCount(c)+" non expirés."
+  c.getSharedPreferences(PREF,0).edit().putLong("last_success",System.currentTimeMillis()).putLong("last_attempt",System.currentTimeMillis()).putString("status",message).apply()
+ }
+}
+
+object ThreatFoxScheduler{
+ private const val PERIODIC="ikar_threatfox_daily"
+ private const val NOW="ikar_threatfox_now"
+ fun enable(c:Context){
+  val r=PeriodicWorkRequestBuilder<ThreatFoxWorker>(24,TimeUnit.HOURS).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.MINUTES).build()
+  WorkManager.getInstance(c).enqueueUniquePeriodicWork(PERIODIC,ExistingPeriodicWorkPolicy.UPDATE,r)
+ }
+ fun updateNow(c:Context){
+  if(!ThreatFoxStore.hasKey(c)){ThreatFoxStore.record(c,"Clé ThreatFox absente : synchronisation en attente.");return}
+  val r=OneTimeWorkRequestBuilder<ThreatFoxWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.MINUTES).build()
+  WorkManager.getInstance(c).enqueueUniqueWork(NOW,ExistingWorkPolicy.KEEP,r)
+ }
+}
+
+class ThreatFoxWorker(c:Context,p:WorkerParameters):CoroutineWorker(c,p){
+ override suspend fun doWork():Result{
+  val auth=ThreatFoxStore.readKey(applicationContext)?:run{ThreatFoxStore.record(applicationContext,"Clé absente ou illisible.");return Result.failure()}
+  return try{
+   val body="""{"query":"get_iocs","days":7}""".toByteArray(Charsets.UTF_8)
+   val conn=(URL("https://threatfox-api.abuse.ch/api/v1/").openConnection() as HttpURLConnection).apply{
+    requestMethod="POST";connectTimeout=15000;readTimeout=30000;doOutput=true
+    setRequestProperty("Auth-Key",auth);setRequestProperty("Content-Type","application/json");setRequestProperty("Accept","application/json");setRequestProperty("User-Agent","IKAR-Assistant-Android");setFixedLengthStreamingMode(body.size)
+   }
+   val root=try{
+    conn.outputStream.use{it.write(body)}
+    val code=conn.responseCode
+    if(code==401||code==403)throw SecurityException("Auth-Key refusée")
+    if(code !in 200..299)throw java.io.IOException("HTTP "+code)
+    val raw=BoundedResponseReader.readUtf8(conn.inputStream,8_000_000,"ThreatFox")
+    if(raw.isBlank())throw java.io.IOException("Réponse vide")
+    JSONObject(raw)
+   }finally{conn.disconnect()}
+   val status=root.optString("query_status")
+   if(status=="no_result"||status=="no_results"){ThreatFoxStore.success(applicationContext,0,0);return Result.success()}
+   if(status!="ok"){ThreatFoxStore.record(applicationContext,"Réponse API non exploitable : "+status);return Result.retry()}
+   val data=root.optJSONArray("data")?:JSONArray();val items=ArrayList<ThreatFoxStore.Ioc>(data.length())
+   for(i in 0 until data.length()){
+    val o=data.optJSONObject(i)?:continue
+    val id=o.optString("id").takeIf{it.isNotBlank()}?:continue
+    val value=o.optString("ioc").trim().takeIf{it.isNotBlank()}?:continue
+    val type=o.optString("ioc_type").takeIf{it.isNotBlank()}?:continue
+    val a=o.optJSONArray("tags")?:JSONArray()
+    val tags=(0 until a.length()).map{a.optString(it).trim()}.filter{it.isNotBlank()}
+    val ref=o.optString("reference").takeIf{it.startsWith("http://")||it.startsWith("https://")}
+    items+=ThreatFoxStore.Ioc(id,value,type,o.optString("threat_type").takeIf{it.isNotBlank()},o.optString("malware_printable").takeIf{it.isNotBlank()}?:o.optString("malware").takeIf{it.isNotBlank()},o.optInt("confidence_level",0),o.optString("first_seen").takeIf{it.isNotBlank()},o.optString("last_seen").takeIf{it.isNotBlank()},ref,tags)
+   }
+   val added=ThreatFoxStore.merge(applicationContext,items);ThreatFoxStore.success(applicationContext,items.size,added);Result.success()
+  }catch(e:SecurityException){ThreatFoxStore.record(applicationContext,"Clé ThreatFox refusée ; vérifie ton Auth-Key.");Result.failure()}
+  catch(e:java.net.SocketTimeoutException){ThreatFoxStore.record(applicationContext,"Délai dépassé pendant la synchronisation.");Result.retry()}
+  catch(e:java.io.IOException){ThreatFoxStore.record(applicationContext,"Erreur réseau ThreatFox : "+(e.message?:"inconnue"));Result.retry()}
+  catch(e:Exception){ThreatFoxStore.record(applicationContext,"Erreur ThreatFox : "+e.javaClass.simpleName);Result.retry()}
+ }
+}
