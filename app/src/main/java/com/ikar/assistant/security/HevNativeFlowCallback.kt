@@ -81,7 +81,12 @@ object HevNativeFlowCallback {
         val resolver = AndroidFlowOwnerResolver(appContext)
         // Load the indicator snapshot before the tunnel starts. The native packet
         // callback must never open SQLite or perform network I/O.
-        hostIndicators.set(ThreatIntelStore.loadHostIndicators(appContext))
+        // Snapshot both feeds before starting the tunnel; packet callbacks never touch SQLite.
+        val indicators = (
+            ThreatIntelStore.loadHostIndicators(appContext) +
+                ThreatFoxStore.loadHostIndicators(appContext, minConfidence = 70)
+            ).distinctBy { it.host to it.root }
+        hostIndicators.set(indicators)
         IkarDnsHostnameCache.clear()
         rulesSnapshot.set(rules.toList())
         val gate = IkarFlowPolicyGate(engine) { packet ->
