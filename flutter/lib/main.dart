@@ -848,6 +848,18 @@ class DiagnosticPage extends StatelessWidget {
             await native.invokeMethod('updateUrlhausNow');
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation URLhaus programmée.')));
           }, icon: const Icon(Icons.sync), label: const Text('Synchroniser URLhaus')),
+          const SizedBox(height: 16),
+          const Text('BASE LOCALE THREATFOX — IOC', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('Indicateurs conservés', '${threatIntel['threatFoxCount'] ?? 0}'),
+          _row('Indicateurs non expirés', '${threatIntel['threatFoxActiveCount'] ?? 0}'),
+          _row('Clé API', threatIntel['threatFoxKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['threatFoxStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
+          const Text('ThreatFox conserve les métadonnées IOC séparément de MalwareBazaar et URLhaus. La base locale garde les anciennes entrées, mais les indicateurs sont considérés expirés après six mois.', style: TextStyle(color: muted, height: 1.3)),
+          FilledButton.icon(onPressed: () => _configureKey(context, 'saveThreatFoxAuthKey', 'Clé API ThreatFox'), icon: const Icon(Icons.key), label: const Text('Configurer la clé ThreatFox')),
+          FilledButton.icon(onPressed: () async {
+            await native.invokeMethod('updateThreatFoxNow');
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation ThreatFox programmée.')));
+          }, icon: const Icon(Icons.sync), label: const Text('Synchroniser ThreatFox')),
           _row('Notifications', security['notificationListenerEnabled'] == true ? 'Autorisées' : 'Non autorisées'),
           _row('Statistiques d’utilisation', security['usageAccessGranted'] == true ? 'Autorisées' : 'Non autorisées'),
           _row('Accès étendu au stockage', storage['allFilesAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
