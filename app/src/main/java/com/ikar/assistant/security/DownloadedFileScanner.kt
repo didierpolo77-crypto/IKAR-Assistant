@@ -30,7 +30,6 @@ data class DownloadScanSummary(
  */
 object DownloadedFileScanner {
     private const val PREFS = "ikar_download_scan_state"
-    private const val MAX_DEPTH = 8
     private const val SETTLE_DELAY_MS = 90_000L
     // Incomplete scans are retried periodically instead of being treated as final forever.
     private const val UNSCANNED_RETRY_DELAY_MS = 6L * 60L * 60L * 1000L
@@ -52,11 +51,25 @@ object DownloadedFileScanner {
         var limited = 0
         val now = System.currentTimeMillis()
 
-        fun walk(directory: DocumentFile, depth: Int) {
-            if (depth > MAX_DEPTH) return
-            directory.listFiles().forEach { item ->
+        // Breadth-first traversal avoids call-stack overflow and has no artificial
+        // file-count or directory-depth cap. URI de-duplication protects against provider cycles.
+        val pendingDirectories = java.util.ArrayDeque<DocumentFile>()
+        val visitedDirectories = mutableSetOf<String>()
+        pendingDirectories.add(root)
+        while (pendingDirectories.isNotEmpty()) {
+            val directory = pendingDirectories.removeFirst()
+            val directoryKey = directory.uri.normalizeScheme().toString()
+            if (!visitedDirectories.add(directoryKey)) continue
+
+            val children = try {
+                directory.listFiles()
+            } catch (error: Exception) {
+                unscanned += "Dossier inaccessible — ${directory.name ?: directory.uri.lastPathSegment ?: "sans nom"} : ${error.localizedMessage ?: error.javaClass.simpleName}. Son contenu n'a pas été vérifié."
+                continue
+            }
+            children.forEach { item ->
                 if (item.isDirectory) {
-                    walk(item, depth + 1)
+                    pendingDirectories.addLast(item)
                 } else if (item.isFile && item.name?.startsWith(".") != true) {
                     val name = item.name ?: "fichier sans nom"
                     val modified = item.lastModified()
@@ -85,7 +98,7 @@ object DownloadedFileScanner {
                     }
 
                     // Record the attempt before reading so crashes and provider failures
-                    // cannot make an incomplete file look like a clean, already-processed item.
+                    // cannot make an incomplete file look clean or already processed.
                     prefs.edit().putLong("attempt:$uriKey", now).apply()
                     try {
                         val header = ByteArray(16)
@@ -179,9 +192,8 @@ object DownloadedFileScanner {
             }
         }
 
-        // No arbitrary per-run file-count cap: every eligible file in the authorized tree is visited.
-        // Unfinished/active downloads and excessive directory depth remain safely skipped.
-        walk(root, 0)
+        // Every readable entry in the user-authorized tree is visited. Files that are
+        // still being written are skipped and reconsidered on the next scheduled audit.
         prefs.edit().putLong("last_scan_at", now).apply()
         return DownloadScanSummary(
             scanned,
