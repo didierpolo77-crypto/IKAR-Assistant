@@ -82,8 +82,10 @@ class MainActivity : FlutterActivity() {
         YaraForgeRulesScheduler.updateNow(this)
         MalwareBazaarSyncScheduler.enable(this)
         if (MalwareBazaarStore.hasAuthKey(this)) MalwareBazaarSyncScheduler.updateNow(this)
-        ThreatFoxScheduler.enable(this)
-        if (ThreatFoxStore.hasKey(this)) ThreatFoxScheduler.updateNow(this)
+        if (ThreatFoxStore.hasKey(this)) {
+            ThreatFoxScheduler.enable(this)
+            ThreatFoxScheduler.updateNow(this)
+        }
         if (SecurityCenter.isEmergency(this)) {
             window.setFlags(
                 android.view.WindowManager.LayoutParams.FLAG_SECURE,
