@@ -20,6 +20,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import com.ikar.assistant.ai.OfflineChatEngine
 import com.ikar.assistant.diagnostics.IkarNotificationListener
+import com.ikar.assistant.security.ActionSafetyPolicy
 import com.ikar.assistant.security.AppNetworkUsageMonitor
 import com.ikar.assistant.security.AntivirusScanHistory
 import com.ikar.assistant.security.FileQuarantineStore
@@ -258,6 +259,43 @@ class MainActivity : FlutterActivity() {
                     else { saveProtectionSettings(settings); respond(result, protectionSettings()) }
                 }
                 "getDeviceInfo" -> respond(result, deviceInfo())
+                "executeAgentAction" -> {
+                    val actionId = call.argument<String>("actionId")?.trim()?.lowercase().orEmpty()
+                    val confirmed = call.argument<Boolean>("confirmed") == true
+                    val parameters = call.argument<Map<String, Any?>>("parameters").orEmpty()
+                    val assessment = ActionSafetyPolicy.assess(actionId)
+                    if (actionId !in setOf("device_status", "protection_status", "open_app")) {
+                        fail(result, "AGENT_ACTION_NOT_ALLOWED", "Cette action n'appartient pas au catalogue autorisé.")
+                    } else if (assessment.requiresConfirmation && !confirmed) {
+                        fail(result, "AGENT_CONFIRMATION_REQUIRED", "Confirme explicitement cette action dans IKAR.")
+                    } else {
+                        when (actionId) {
+                            "device_status" -> respond(result, deviceInfo())
+                            "protection_status" -> respond(result, mapOf(
+                                "settings" to protectionSettings(),
+                                "firewall" to firewallStatus(),
+                                "capabilities" to securityCapabilities()
+                            ))
+                            "open_app" -> {
+                                val appName = parameters["app_name"]?.toString()?.trim().orEmpty()
+                                if (appName.isBlank() || appName.length > 80) {
+                                    fail(result, "INVALID_APP_NAME", "Nom d'application invalide.")
+                                } else {
+                                    val match = packageManager.getInstalledApplications(0).firstOrNull { info ->
+                                        info.loadLabel(packageManager).toString().equals(appName, ignoreCase = true)
+                                    }
+                                    val launch = match?.let { packageManager.getLaunchIntentForPackage(it.packageName) }
+                                    if (launch == null) fail(result, "APP_NOT_FOUND", "Application introuvable ou non ouvrable : $appName")
+                                    else {
+                                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        startActivity(launch)
+                                        respond(result, mapOf("executed" to true, "action" to "open_app", "appName" to appName))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 "getStartupDiagnostics" -> {
                     val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
                     respond(result, mapOf(
@@ -563,7 +601,9 @@ class MainActivity : FlutterActivity() {
             ?: return mapOf("answer" to OfflineChatEngine.answer(question, emptyList()), "mode" to "offline-native")
         val selectedProvider = getSharedPreferences(AI_PREFS, MODE_PRIVATE)
             .getString(AI_PROVIDER_KEY, "huggingface") ?: "huggingface"
-        val payload = JSONObject().put("message", question).put("provider", selectedProvider).put("history", JSONArray().apply {
+        val agentMode = selectedProvider == "gemini"
+        val payload = JSONObject().put("message", question).put("provider", selectedProvider)
+            .put("agentMode", agentMode).put("history", JSONArray().apply {
             history.takeLast(10).forEach { item ->
                 val role = item["role"]?.toString()
                 val content = item["content"]?.toString()
@@ -595,11 +635,26 @@ class MainActivity : FlutterActivity() {
             }
             val reply = response?.optString("reply").orEmpty().trim()
             if (reply.isBlank()) throw IllegalStateException("Le serveur IA a renvoyé une réponse vide.")
-            return mapOf(
-                "answer" to reply,
-                "mode" to "online",
-                "model" to response?.optString("model").orEmpty()
-            )
+            val agentPlan = response?.optJSONObject("agentPlan")
+            val action = agentPlan?.optJSONObject("action")
+            return buildMap<String, Any> {
+                put("answer", agentPlan?.optString("message")?.takeIf { !it.isNullOrBlank() } ?: reply)
+                put("mode", "online")
+                put("model", response?.optString("model").orEmpty())
+                if (agentPlan != null && action != null) {
+                    put("agentPlan", mapOf(
+                        "message" to agentPlan.optString("message"),
+                        "action" to mapOf(
+                            "id" to action.optString("id"),
+                            "parameters" to action.optJSONObject("parameters")?.let { params ->
+                                buildMap<String, Any> { params.keys().forEach { key -> put(key, params.opt(key).toString()) } }
+                            }.orEmpty(),
+                            "risk" to action.optString("risk"),
+                            "requiresConfirmation" to action.optBoolean("requires_confirmation", true)
+                        )
+                    ))
+                }
+            }
         } finally {
             connection.disconnect()
         }
