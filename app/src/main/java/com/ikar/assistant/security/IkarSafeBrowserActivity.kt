@@ -141,7 +141,7 @@ class IkarSafeBrowserActivity : Activity() {
                         val target = request.url.toString()
                         val host = normalizeHost(request.url.host.orEmpty())
                         if (host == null || isIpLiteralHost(host) ||
-                            runCatching { ThreatIntelStore.isKnownMaliciousHost(this@IkarSafeBrowserActivity, host) || ThreatFoxStore.isKnownDomain(this@IkarSafeBrowserActivity, host, 70) }.getOrDefault(false)
+                            runCatching { ThreatIntelStore.isKnownMaliciousHost(this@IkarSafeBrowserActivity, host) || ThreatFoxStore.isKnownDomain(this@IkarSafeBrowserActivity, host, 70) || ThreatFoxStore.isKnownUrl(this@IkarSafeBrowserActivity, request.url.toString(), 70) || ThreatFoxStore.isKnownUrl(this@IkarSafeBrowserActivity, target, 70) }.getOrDefault(false)
                         ) {
                             status.text = "Destination bloquée : domaine invalide, IP directe ou menace connue."
                             Toast.makeText(this@IkarSafeBrowserActivity, "Domaine malveillant connu bloqué par IKAR.", Toast.LENGTH_LONG).show()
@@ -485,7 +485,7 @@ class IkarSafeBrowserActivity : Activity() {
         address.setText(normalized)
         val parsedHost = normalizeHost(uri.host.orEmpty())
         if (parsedHost == null || isIpLiteralHost(parsedHost) ||
-            runCatching { ThreatIntelStore.isKnownMaliciousHost(this, parsedHost) || ThreatFoxStore.isKnownDomain(this, parsedHost, 70) }.getOrDefault(false)
+            runCatching { ThreatIntelStore.isKnownMaliciousHost(this, parsedHost) || ThreatFoxStore.isKnownDomain(this, parsedHost, 70) || ThreatFoxStore.isKnownUrl(this, normalized, 70) }.getOrDefault(false)
         ) {
             status.text = "Web Shield : domaine invalide, IP directe ou menace connue. Navigation bloquée."
             Toast.makeText(this, "Domaine malveillant connu bloqué par IKAR.", Toast.LENGTH_LONG).show()
