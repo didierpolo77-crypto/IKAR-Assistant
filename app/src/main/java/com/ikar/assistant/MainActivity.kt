@@ -370,6 +370,21 @@ class MainActivity : FlutterActivity() {
                     respond(result, mapOf("opened" to true))
                 }
                 "getNotificationAccessStatus" -> respond(result, mapOf("enabled" to isNotificationListenerEnabled()))
+                "getNotificationMonitorStatus" -> respond(result, notificationMonitorStatus())
+                "clearNotificationMonitorHistory" -> {
+                    getSharedPreferences("ikar_notification_privacy", MODE_PRIVATE).edit()
+                        .putString("history_json", "[]")
+                        .putInt("notifications_seen", 0)
+                        .putInt("notifications_removed", 0)
+                        .putInt("sensitive_count", 0)
+                        .apply()
+                    respond(result, notificationMonitorStatus())
+                }
+                "getRuntimeAccessStatus" -> respond(result, runtimeAccessStatus())
+                "openBatteryOptimizationSettings" -> {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    respond(result, mapOf("opened" to true))
+                }
                 "getUsageAccessStatus" -> respond(result, mapOf("enabled" to AppNetworkUsageMonitor.hasUsageAccess(this)))
                 "openNotificationAccessSettings" -> {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -706,19 +721,87 @@ class MainActivity : FlutterActivity() {
 
     private fun downloadMonitoringStatus(): Map<String, Any> {
         val prefs = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
-        val configured = !prefs.getString("monitored_folder_uri", null).isNullOrBlank()
-        return mapOf("enabled" to (configured && prefs.getBoolean("folder_monitoring_enabled", false)),
-            "folderAuthorized" to configured, "schedule" to "WorkManager — périodicité minimale Android de 15 minutes",
-            "scope" to "Uniquement le dossier partagé choisi par l’utilisateur")
+        val rawUri = prefs.getString("monitored_folder_uri", null)
+        val persisted = rawUri != null && contentResolver.persistedUriPermissions.any {
+            it.uri.toString() == rawUri && it.isReadPermission
+        }
+        val configured = !rawUri.isNullOrBlank() && persisted
+        return mapOf(
+            "enabled" to (configured && prefs.getBoolean("folder_monitoring_enabled", false)),
+            "folderAuthorized" to configured,
+            "folderPermissionPersisted" to persisted,
+            "schedule" to "WorkManager — contrôle différé, intervalle minimal Android de 15 minutes",
+            "scope" to "Uniquement le dossier partagé choisi par l’utilisateur",
+            "folderUri" to (rawUri ?: "")
+        )
     }
 
     private fun storageAccessStatus(): Map<String, Any> {
-        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
-        return mapOf("allFilesAccessGranted" to granted, "permissionName" to "Accès à tous les fichiers",
-            "scope" to "Stockage partagé accessible ; Android conserve des zones privées et restreintes.",
-            "limitations" to listOf("L’accès spécial ne donne pas accès aux données privées des autres applications.",
+        val granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+        val folder = downloadMonitoringStatus()
+        return mapOf(
+            "allFilesAccessGranted" to granted,
+            "selectedFolderAuthorized" to (folder["folderAuthorized"] as Boolean),
+            "selectedFolderMonitoringEnabled" to (folder["enabled"] as Boolean),
+            "permissionName" to "Accès spécial aux fichiers (facultatif) et autorisation SAF du dossier choisi",
+            "recommendedMode" to "Sélection SAF du dossier Téléchargements : accès limité, persistant et révocable",
+            "scope" to "Stockage partagé autorisé par Android ; aucun accès aux données privées des autres applications.",
+            "limitations" to listOf(
+                "L’accès spécial ne donne pas accès aux données privées des autres applications.",
                 "Android restreint notamment certains contenus de Android/data et Android/obb.",
-                "L’analyse reste limitée aux fichiers que le système autorise à lire."))
+                "L’analyse est post-téléchargement et limitée aux fichiers que le système autorise à lire.",
+                "L’accès complet au stockage n’est pas nécessaire si le dossier Téléchargements a été autorisé via SAF."
+            )
+        )
+    }
+
+    private fun notificationMonitorStatus(): Map<String, Any> {
+        val prefs = getSharedPreferences("ikar_notification_privacy", MODE_PRIVATE)
+        val history = runCatching {
+            val array = JSONArray(prefs.getString("history_json", "[]") ?: "[]")
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                mapOf(
+                    "timestamp" to item.optLong("timestamp"),
+                    "packageName" to item.optString("packageName"),
+                    "appLabel" to item.optString("appLabel"),
+                    "classification" to item.optString("classification"),
+                    "eventType" to item.optString("eventType")
+                )
+            }
+        }.getOrDefault(emptyList())
+        return mapOf(
+            "accessEnabled" to isNotificationListenerEnabled(),
+            "listenerConnected" to prefs.getBoolean("listener_connected", false),
+            "notificationsSeen" to prefs.getInt("notifications_seen", 0),
+            "notificationsRemoved" to prefs.getInt("notifications_removed", 0),
+            "sensitiveCount" to prefs.getInt("sensitive_count", 0),
+            "activeNotifications" to prefs.getInt("active_notifications", 0),
+            "lastSeenAt" to prefs.getLong("last_seen_at", 0L),
+            "lastSourcePackage" to (prefs.getString("last_source_package", "") ?: ""),
+            "lastCategory" to (prefs.getString("last_category", "") ?: ""),
+            "history" to history.reversed(),
+            "historyLimit" to 150,
+            "privacy" to "Historique local : application, date et catégorie uniquement. Le texte, les codes OTP et le contenu des notifications ne sont pas conservés ni envoyés."
+        )
+    }
+
+    private fun runtimeAccessStatus(): Map<String, Any> {
+        val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val folder = downloadMonitoringStatus()
+        return mapOf(
+            "androidSdk" to Build.VERSION.SDK_INT,
+            "batteryOptimizationExempt" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
+                power.isIgnoringBatteryOptimizations(packageName) else true,
+            "powerSaveMode" to power.isPowerSaveMode,
+            "notificationListenerEnabled" to isNotificationListenerEnabled(),
+            "postNotificationsGranted" to if (Build.VERSION.SDK_INT >= 33)
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                else true,
+            "selectedFolderAuthorized" to (folder["folderAuthorized"] as Boolean),
+            "allFilesAccessGranted" to (storageAccessStatus()["allFilesAccessGranted"] as Boolean),
+            "backgroundPolicy" to "Tâches différées WorkManager ; aucun service permanent forcé depuis l’arrière-plan."
+        )
     }
 
     private fun requestAllFilesAccess(): Map<String, Any> {
