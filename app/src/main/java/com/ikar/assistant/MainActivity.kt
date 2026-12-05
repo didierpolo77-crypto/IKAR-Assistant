@@ -38,6 +38,7 @@ import com.ikar.assistant.security.RansomwareRecoveryVault
 import com.ikar.assistant.security.SecurityCenter
 import com.ikar.assistant.security.SharedStorageBehaviorMonitor
 import com.ikar.assistant.security.YaraForgeRulesScheduler
+import com.ikar.assistant.security.YaraForgeRulesStatus
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
