@@ -927,6 +927,18 @@ class MainActivity : FlutterActivity() {
             add("scan_summary", lastScan, "Dernière analyse des applications installées", details)
         }
 
+        val notificationPrefs = getSharedPreferences("ikar_notification_privacy", MODE_PRIVATE)
+        runCatching {
+            val events = JSONArray(notificationPrefs.getString("history_json", "[]") ?: "[]")
+            for (index in 0 until events.length()) {
+                val event = events.optJSONObject(index) ?: continue
+                val timestamp = event.optLong("timestamp")
+                val app = event.optString("appLabel").ifBlank { event.optString("packageName") }
+                val category = event.optString("classification")
+                val action = if (event.optString("eventType") == "removed") "retirée" else "reçue ou mise à jour"
+                add("notification", timestamp, "Notification $action · $app", category)
+            }
+        }
         val sorted = items.sortedByDescending { it["timestamp"] as Long }.take(200)
         return mapOf("items" to sorted, "count" to sorted.size, "limit" to 200)
     }
