@@ -124,11 +124,26 @@ object SecurityCenter {
         val current = JSONObject()
         val suspicious = mutableListOf<String>()
         var inspected = 0
-        fun walk(dir: DocumentFile, depth: Int) {
-            if (depth > 8 || inspected >= 1500) return
-            dir.listFiles().forEach { file ->
-                if (inspected >= 1500) return@forEach
-                if (file.isDirectory) walk(file, depth + 1) else if (file.isFile) {
+        // Iterative traversal: no fixed depth or 1,500-file ceiling. Track document
+        // URIs to avoid loops from unusual document providers, and mark unreadable
+        // directories so a partial walk is never mistaken for a complete baseline.
+        val pendingDirectories = java.util.ArrayDeque<DocumentFile>()
+        val visitedDirectories = mutableSetOf<String>()
+        val unreadableDirectories = mutableListOf<String>()
+        pendingDirectories.add(root)
+        while (pendingDirectories.isNotEmpty()) {
+            val dir = pendingDirectories.removeFirst()
+            if (!visitedDirectories.add(dir.uri.normalizeScheme().toString())) continue
+            val children = try {
+                dir.listFiles()
+            } catch (error: Exception) {
+                unreadableDirectories += "${dir.name ?: dir.uri.lastPathSegment ?: "dossier sans nom"} : ${error.localizedMessage ?: error.javaClass.simpleName}"
+                continue
+            }
+            children.forEach { file ->
+                if (file.isDirectory) {
+                    pendingDirectories.addLast(file)
+                } else if (file.isFile) {
                     inspected++
                     val name = file.name ?: "fichier"
                     val key = file.uri.toString()
@@ -144,7 +159,6 @@ object SecurityCenter {
                 }
             }
         }
-        walk(root, 0)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val folderSnapshotKey = snapshotKey(treeUri)
         val oldText = prefs.getString(folderSnapshotKey, null)
@@ -172,16 +186,21 @@ object SecurityCenter {
         val changed = added + modified + removed
         val baselineExists = oldText != null
         val behavior = RansomwareActivityPolicy.assess(
-            baselineExists = baselineExists,
+            baselineExists = baselineExists && unreadableDirectories.isEmpty(),
             inspected = inspected,
             added = added,
             modified = modified,
             removed = removed,
             suspiciousNames = suspicious
         )
-        val alert = behavior.alert
-        prefs.edit().putString(folderSnapshotKey, current.toString()).apply()
-        val message = behavior.message
+        val alert = behavior.alert || unreadableDirectories.isNotEmpty()
+        // Never replace a complete baseline with a partial snapshot: that would
+        // create false mass-removal alerts on the next successful scan.
+        if (unreadableDirectories.isEmpty()) {
+            prefs.edit().putString(folderSnapshotKey, current.toString()).apply()
+        }
+        val message = if (unreadableDirectories.isEmpty()) behavior.message
+            else "${behavior.message} Analyse partielle : ${unreadableDirectories.size} dossier(s) n'ont pas pu être lus ; référence précédente conservée."
         return FolderRiskReport(
             inspected, changed, suspicious.distinct().take(20), message,
             added = added, modified = modified, removed = removed, alert = alert
