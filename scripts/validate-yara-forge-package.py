@@ -32,11 +32,14 @@ def fail(message):
     raise SystemExit(message)
 
 
-if len(sys.argv) != 2:
-    fail("usage: validate-yara-forge-package.py /path/to/yarac")
+if len(sys.argv) not in (2, 3):
+    fail("usage: validate-yara-forge-package.py /path/to/yarac [/path/to/yara]")
 yarac = pathlib.Path(sys.argv[1]).resolve()
 if not yarac.is_file():
     fail(f"yarac not found: {yarac}")
+yara = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else None
+if yara is not None and not yara.is_file():
+    fail(f"yara runtime not found: {yara}")
 
 headers = {"User-Agent": "IKAR-YARA-Forge-CI", "Accept": "application/vnd.github+json"}
 github_token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -145,6 +148,39 @@ with tempfile.TemporaryDirectory(prefix="ikar-yara-forge-") as temporary:
     subprocess.run(command, check=True)
     if not compiled.is_file() or compiled.stat().st_size == 0:
         fail("YARA compiler produced no compiled rules")
+
+    # Exercise the YARA runtime with the harmless EICAR test string and a clean file.
+    # This validates matching and the no-match path, not malware-removal behavior.
+    if yara is not None:
+        eicar_rule = root / "eicar-test.yar"
+        eicar_sample = root / "eicar.com.txt"
+        clean_sample = root / "clean-test.txt"
+        eicar_rule.write_text(r'''rule IKAR_EICAR_Test {
+    strings:
+        $eicar = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+    condition:
+        $eicar
+}
+''', encoding="utf-8")
+        eicar_sample.write_text(
+            r"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
+            encoding="ascii",
+        )
+        clean_sample.write_text("IKAR clean fixture: ordinary text only.\\n", encoding="ascii")
+        detected = subprocess.run(
+            [str(yara), str(eicar_rule), str(eicar_sample)],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        if "IKAR_EICAR_Test" not in detected:
+            fail("YARA runtime did not detect the harmless EICAR test fixture")
+        clean = subprocess.run(
+            [str(yara), str(eicar_rule), str(clean_sample)],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        if clean.strip():
+            fail("YARA runtime falsely matched the clean fixture")
+        print("YARA runtime EICAR positive test and clean negative test passed")
+
     print(
         f"YARA Forge {tag}: {len(rule_files)} rule files compiled successfully "
         f"with YARA 4.5.0; archive={downloaded} bytes; expanded={expanded} bytes; "

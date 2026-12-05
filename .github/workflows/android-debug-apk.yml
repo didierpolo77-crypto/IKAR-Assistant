@@ -63,7 +63,7 @@ jobs:
           ./configure --disable-shared --enable-static --with-crypto
           make -j2
           cd "$GITHUB_WORKSPACE"
-          python3 scripts/validate-yara-forge-package.py /tmp/yara-host/yarac
+          python3 scripts/validate-yara-forge-package.py /tmp/yara-host/yarac /tmp/yara-host/yara
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
