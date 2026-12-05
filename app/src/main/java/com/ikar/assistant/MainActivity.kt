@@ -343,11 +343,31 @@ class MainActivity : FlutterActivity() {
                 }
                 "saveMalwareBazaarAuthKey" -> {
                     val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) fail(result, "INVALID_MALWAREBAZAAR_KEY", "Auth-Key MalwareBazaar trop courte.")
-                    else {
-                        MalwareBazaarStore.saveAuthKey(this, key)
-                        MalwareBazaarSyncScheduler.updateNow(this)
-                        respond(result, mapOf("saved" to true, "message" to "Clé MalwareBazaar enregistrée dans Android Keystore ; synchronisation programmée."))
+                    if (key.length < 16) {
+                        fail(result, "INVALID_MALWAREBAZAAR_KEY", "Auth-Key MalwareBazaar trop courte (minimum 16 caractères).")
+                    } else {
+                        try {
+                            MalwareBazaarStore.saveAuthKey(this, key)
+                            check(MalwareBazaarStore.hasAuthKey(this) && MalwareBazaarStore.readAuthKey(this) == key) {
+                                "La clé a été écrite mais sa relecture chiffrée a échoué."
+                            }
+                            var scheduleWarning: String? = null
+                            try {
+                                MalwareBazaarSyncScheduler.enable(this)
+                                MalwareBazaarSyncScheduler.updateNow(this)
+                            } catch (scheduleError: Exception) {
+                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
+                            }
+                            respond(result, mapOf(
+                                "saved" to true,
+                                "verified" to true,
+                                "scheduled" to (scheduleWarning == null),
+                                "message" to (scheduleWarning ?: "Clé MalwareBazaar enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")
+                            ))
+                        } catch (error: Exception) {
+                            Log.e("IKAR", "MalwareBazaar Auth-Key save failed", error)
+                            fail(result, "MALWAREBAZAAR_KEY_SAVE_FAILED", "Enregistrement MalwareBazaar impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
+                        }
                     }
                 }
                 "updateMalwareBazaarNow" -> {
@@ -356,12 +376,27 @@ class MainActivity : FlutterActivity() {
                 }
                 "saveUrlhausAuthKey" -> {
                     val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) fail(result, "INVALID_URLHAUS_KEY", "Auth-Key URLhaus trop courte.")
-                    else {
-                        ThreatIntelStore.saveAuthKey(this, key)
-                        ThreatIntelScheduler.enable(this)
-                        ThreatIntelScheduler.updateNow(this)
-                        respond(result, mapOf("saved" to true, "message" to "Clé URLhaus enregistrée dans Android Keystore ; synchronisation programmée."))
+                    if (key.length < 16) {
+                        fail(result, "INVALID_URLHAUS_KEY", "Auth-Key URLhaus trop courte (minimum 16 caractères).")
+                    } else {
+                        try {
+                            ThreatIntelStore.saveAuthKey(this, key)
+                            check(ThreatIntelStore.hasAuthKey(this) && ThreatIntelStore.readAuthKey(this) == key) {
+                                "La clé URLhaus a été écrite mais sa relecture chiffrée a échoué."
+                            }
+                            var scheduleWarning: String? = null
+                            try {
+                                ThreatIntelScheduler.enable(this)
+                                ThreatIntelScheduler.updateNow(this)
+                            } catch (scheduleError: Exception) {
+                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
+                            }
+                            respond(result, mapOf("saved" to true, "verified" to true, "scheduled" to (scheduleWarning == null),
+                                "message" to (scheduleWarning ?: "Clé URLhaus enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")))
+                        } catch (error: Exception) {
+                            Log.e("IKAR", "URLhaus Auth-Key save failed", error)
+                            fail(result, "URLHAUS_KEY_SAVE_FAILED", "Enregistrement URLhaus impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
+                        }
                     }
                 }
                 "updateUrlhausNow" -> {
@@ -370,12 +405,27 @@ class MainActivity : FlutterActivity() {
                 }
                 "saveThreatFoxAuthKey" -> {
                     val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) fail(result, "INVALID_THREATFOX_KEY", "Auth-Key ThreatFox trop courte.")
-                    else {
-                        ThreatFoxStore.saveKey(this, key)
-                        ThreatFoxScheduler.enable(this)
-                        ThreatFoxScheduler.updateNow(this)
-                        respond(result, mapOf("saved" to true, "message" to "Clé ThreatFox chiffrée dans Android Keystore ; synchronisation programmée."))
+                    if (key.length < 16) {
+                        fail(result, "INVALID_THREATFOX_KEY", "Auth-Key ThreatFox trop courte (minimum 16 caractères).")
+                    } else {
+                        try {
+                            ThreatFoxStore.saveKey(this, key)
+                            check(ThreatFoxStore.hasKey(this) && ThreatFoxStore.readKey(this) == key) {
+                                "La clé ThreatFox a été écrite mais sa relecture chiffrée a échoué."
+                            }
+                            var scheduleWarning: String? = null
+                            try {
+                                ThreatFoxScheduler.enable(this)
+                                ThreatFoxScheduler.updateNow(this)
+                            } catch (scheduleError: Exception) {
+                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
+                            }
+                            respond(result, mapOf("saved" to true, "verified" to true, "scheduled" to (scheduleWarning == null),
+                                "message" to (scheduleWarning ?: "Clé ThreatFox enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")))
+                        } catch (error: Exception) {
+                            Log.e("IKAR", "ThreatFox Auth-Key save failed", error)
+                            fail(result, "THREATFOX_KEY_SAVE_FAILED", "Enregistrement ThreatFox impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
+                        }
                     }
                 }
                 "updateThreatFoxNow" -> {
