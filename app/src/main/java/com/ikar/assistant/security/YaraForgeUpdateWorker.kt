@@ -13,8 +13,10 @@ import androidx.work.WorkerParameters
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FileInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -64,9 +66,10 @@ class YaraForgeUpdateWorker(
         private const val PREFS = "ikar_yara_forge"
         private const val RELEASE_API = "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest"
         private const val ASSET_NAME = "yara-forge-rules-full.zip"
-        private const val MAX_ARCHIVE_BYTES = 10 * 1024 * 1024
-        private const val MAX_EXPANDED_BYTES = 128L * 1024L * 1024L
-        private const val MAX_ENTRIES = 15000
+        private const val MAX_ARCHIVE_BYTES = 64L * 1024L * 1024L
+        private const val MAX_EXPANDED_BYTES = 512L * 1024L * 1024L
+        // Defensive ZIP-entry bound; no YARA rule-count or per-rule-file-size cap.
+        private const val MAX_ENTRIES = 100_000
     }
 
     override suspend fun doWork(): Result {
@@ -102,17 +105,26 @@ class YaraForgeUpdateWorker(
                 expectedSize <= 0 || expectedSize > MAX_ARCHIVE_BYTES
             ) return fail("Métadonnées du paquet YARA Forge refusées.")
 
-            val archive = downloadBytes(downloadUrl, MAX_ARCHIVE_BYTES)
-            if (expectedSize != archive.size.toLong()) return fail("Taille du paquet YARA Forge incorrecte.")
-            val actualDigest = sha256(archive)
-            if (actualDigest != expectedDigest) return fail("Empreinte SHA-256 du paquet YARA Forge incorrecte.")
-
             val root = File(applicationContext.filesDir, "ikar-yara").apply { mkdirs() }
+            if (root.usableSpace < expectedSize + 32L * 1024L * 1024L) {
+                return fail("Espace libre insuffisant pour télécharger et préparer la base YARA Forge.")
+            }
+            val archive = File(root, "yara-forge-full.download")
             val staging = File(root, "rules.staging")
+            val downloaded = downloadToFile(downloadUrl, archive, MAX_ARCHIVE_BYTES)
+            if (downloaded.first != expectedSize) {
+                archive.delete()
+                return fail("Taille du paquet YARA Forge incorrecte.")
+            }
+            val actualDigest = downloaded.second
+            if (actualDigest != expectedDigest) {
+                archive.delete()
+                return fail("Empreinte SHA-256 du paquet YARA Forge incorrecte.")
+            }
             if (staging.exists()) staging.deleteRecursively()
             if (!staging.mkdirs()) return fail("Impossible de créer le dossier temporaire des règles.")
 
-            val extracted = extractRules(archive, staging)
+            val extracted = try { extractRules(archive, staging) } finally { archive.delete() }
             if (extracted <= 0) {
                 staging.deleteRecursively()
                 return fail("Le paquet YARA Forge ne contient aucune règle exploitable.")
@@ -158,15 +170,14 @@ class YaraForgeUpdateWorker(
         return JSONObject(bytes.toString(Charsets.UTF_8))
     }
 
-    private fun downloadBytes(endpoint: String, limit: Int): ByteArray = requestBytes(endpoint, limit)
-
+    /** Small JSON metadata response; the binary rules archive is never buffered in heap. */
     private fun requestBytes(endpoint: String, limit: Int): ByteArray {
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 20_000
             readTimeout = 45_000
             instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream")
+            setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "IKAR-Assistant-Android-YaraUpdater")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
@@ -181,7 +192,7 @@ class YaraForgeUpdateWorker(
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > limit) throw java.io.IOException("Taille maximale dépassée")
+                    if (total > limit) throw java.io.IOException("Réponse API trop volumineuse")
                     output.write(buffer, 0, count)
                 }
             }
@@ -191,16 +202,55 @@ class YaraForgeUpdateWorker(
         }
     }
 
-    private fun extractRules(archive: ByteArray, destination: File): Int {
+    /** Streams the ZIP to disk while calculating SHA-256, avoiding a large ARM32 heap allocation. */
+    private fun downloadToFile(endpoint: String, target: File, limit: Long): Pair<Long, String> {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/octet-stream")
+            setRequestProperty("User-Agent", "IKAR-Assistant-Android-YaraUpdater")
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) throw java.io.IOException("HTTP $status")
+            connection.inputStream.use { input ->
+                FileOutputStream(target).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > limit) throw java.io.IOException("Archive YARA Forge supérieure à la limite de stockage autorisée.")
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            return total to digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Extracts accepted rule/support files from disk using bounded streaming buffers. */
+    private fun extractRules(archive: File, destination: File): Int {
         val rootPath = destination.canonicalPath + File.separator
         var ruleFiles = 0
         var entryCount = 0
         var expandedBytes = 0L
-        ZipInputStream(BufferedInputStream(archive.inputStream())).use { zip ->
+        ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 entryCount++
-                if (entryCount > MAX_ENTRIES) throw java.io.IOException("Trop de fichiers dans l'archive")
+                if (entryCount > MAX_ENTRIES) throw java.io.IOException("Archive YARA Forge anormale : trop d'entrées ZIP.")
                 val rawName = entry.name.replace('\\', '/')
                 if (entry.isDirectory) {
                     val directoryName = rawName.trimEnd('/')
@@ -227,18 +277,17 @@ class YaraForgeUpdateWorker(
                 target.parentFile?.mkdirs()
                 if (!target.canonicalPath.startsWith(rootPath)) throw java.io.IOException("Sortie d'archive hors dossier")
                 FileOutputStream(target).use { output ->
-                    val buffer = ByteArray(8192)
-                    var fileBytes = 0L
+                    val buffer = ByteArray(32 * 1024)
                     while (true) {
                         val count = zip.read(buffer)
                         if (count < 0) break
-                        fileBytes += count
                         expandedBytes += count
-                        if (expandedBytes > MAX_EXPANDED_BYTES || fileBytes > 32L * 1024L * 1024L) {
-                            throw java.io.IOException("Archive YARA Forge décompressée trop volumineuse")
+                        if (expandedBytes > MAX_EXPANDED_BYTES) {
+                            throw java.io.IOException("Archive YARA Forge décompressée trop volumineuse pour le stockage disponible.")
                         }
                         output.write(buffer, 0, count)
                     }
+                    output.fd.sync()
                 }
                 if (extension == "yar" || extension == "yara") ruleFiles++
                 zip.closeEntry()
@@ -261,9 +310,6 @@ class YaraForgeUpdateWorker(
         }
         return total
     }
-
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun fail(message: String): Result {
         applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
