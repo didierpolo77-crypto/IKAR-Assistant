@@ -22,6 +22,10 @@ import javax.crypto.spec.GCMParameterSpec
 /** Isolated ThreatFox IOC database. Only metadata is stored; no malware samples. */
 object ThreatFoxStore {
  data class Ioc(val id:String,val value:String,val type:String,val threat:String?,val malware:String?,val confidence:Int,val firstSeen:String?,val lastSeen:String?,val reference:String?,val tags:List<String>)
+ private data class StoredIoc(
+  val value:String,val type:String,val threat:String?,val malware:String?,val confidence:Int,
+  val firstSeen:String?,val lastSeen:String?,val reference:String?,val tags:String
+ )
  private const val PREF="ikar_threatfox"
  private const val ALIAS="ikar_threatfox_key_v1"
  @Volatile private var helper:Db?=null
