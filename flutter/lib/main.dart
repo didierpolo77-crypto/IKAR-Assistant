@@ -1103,6 +1103,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   final List<Map<String, String>> _messages = [];
   bool _busy = false;
   bool _onlineConfigured = false;
+  bool _testingConnection = false;
 
   @override
   void initState() {
@@ -1116,6 +1117,25 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
       if (mounted) setState(() => _onlineConfigured = status['configured'] == true);
     } catch (_) {
       if (mounted) setState(() => _onlineConfigured = false);
+    }
+  }
+
+  Future<void> _testConnection() async {
+    if (_testingConnection) return;
+    setState(() => _testingConnection = true);
+    try {
+      final result = await callNative('testAiConnection');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Connexion Vercel + modèle IA confirmée (${result['model'] ?? 'modèle distant'}).')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Test de connexion échoué : ${error.toString().replaceFirst('Exception: ', '')}')),
+      );
+    } finally {
+      if (mounted) setState(() => _testingConnection = false);
     }
   }
 
@@ -1201,11 +1221,26 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
         width: double.infinity,
         color: panel,
         padding: const EdgeInsets.all(12),
-        child: Text(
-          _onlineConfigured
-            ? 'Modèle IA en ligne configuré via Vercel + Hugging Face. En cas de panne réseau, IKAR utilise son moteur local.'
-            : 'Mode hors connexion actif. Appuie sur l’icône nuage pour configurer le jeton API et activer le modèle IA en ligne.',
-          style: const TextStyle(color: muted, fontSize: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _onlineConfigured
+                ? 'Modèle IA en ligne configuré via Vercel + Hugging Face. En cas de panne réseau, IKAR utilise son moteur local.'
+                : 'Mode hors connexion actif. Appuie sur l’icône nuage pour configurer le jeton API et activer le modèle IA en ligne.',
+              style: const TextStyle(color: muted, fontSize: 12),
+            ),
+            if (_onlineConfigured) Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _testingConnection ? null : _testConnection,
+                icon: _testingConnection
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.network_check),
+                label: Text(_testingConnection ? 'Test en cours…' : 'Tester la connexion'),
+              ),
+            ),
+          ],
         ),
       ),
       Expanded(
