@@ -72,7 +72,11 @@ object ThreatFoxStore {
   }finally{d.endTransaction()}
   return added
  }
- private fun parseDate(s:String?):Long?=runCatching{java.time.LocalDateTime.parse(s?.replace(" UTC",""),java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()}.getOrNull()
+ private fun parseDate(s:String?):Long?=runCatching{
+  val parser=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.US)
+  parser.timeZone=java.util.TimeZone.getTimeZone("UTC")
+  parser.parse(s?.replace(" UTC",""))?.time
+ }.getOrNull()
  private fun countQuery(d:SQLiteDatabase,q:String,args:Array<String>?=null)=d.rawQuery(q,args).use{if(it.moveToFirst())it.getInt(0) else 0}
  fun count(c:Context)=countQuery(db(c),"SELECT COUNT(*) FROM iocs")
  fun activeCount(c:Context)=countQuery(db(c),"SELECT COUNT(*) FROM iocs WHERE expires_at > ?",arrayOf(System.currentTimeMillis().toString()))
