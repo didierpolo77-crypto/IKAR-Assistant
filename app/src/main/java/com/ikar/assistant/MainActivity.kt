@@ -118,19 +118,26 @@ class MainActivity : FlutterActivity() {
                 .putString("last_successful_step", name)
                 .putLong("last_success_at", System.currentTimeMillis())
                 .apply()
-        } catch (error: Throwable) {
-            Log.e("IKAR_STARTUP", "Startup step failed: $name", error)
-            runCatching {
-                val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
-                prefs.edit()
-                    .putString("last_failed_step", name)
-                    .putString("last_failure_type", error.javaClass.simpleName)
-                    .putString("last_failure_message", error.message?.take(500) ?: "Erreur sans détail")
-                    .putLong("last_failure_at", System.currentTimeMillis())
-                    .putInt("failure_count", prefs.getInt("failure_count", 0) + 1)
-                    .apply()
-            }.onFailure { Log.e("IKAR_STARTUP", "Unable to persist startup diagnostics", it) }
+        } catch (error: Exception) {
+            recordStartupFailure(name, error)
+        } catch (error: LinkageError) {
+            // Isolate native linkage failures without swallowing VM-fatal errors.
+            recordStartupFailure(name, error)
         }
+    }
+
+    private fun recordStartupFailure(name: String, error: Throwable) {
+        Log.e("IKAR_STARTUP", "Startup step failed: $name", error)
+        runCatching {
+            val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
+            prefs.edit()
+                .putString("last_failed_step", name)
+                .putString("last_failure_type", error.javaClass.simpleName)
+                .putString("last_failure_message", error.message?.take(500) ?: "Erreur sans détail")
+                .putLong("last_failure_at", System.currentTimeMillis())
+                .putInt("failure_count", prefs.getInt("failure_count", 0) + 1)
+                .apply()
+        }.onFailure { Log.e("IKAR_STARTUP", "Unable to persist startup diagnostics", it) }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -222,6 +229,23 @@ class MainActivity : FlutterActivity() {
                     else { saveProtectionSettings(settings); respond(result, protectionSettings()) }
                 }
                 "getDeviceInfo" -> respond(result, deviceInfo())
+                "getStartupDiagnostics" -> {
+                    val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
+                    respond(result, mapOf(
+                        "lastSuccessfulStep" to (prefs.getString("last_successful_step", "") ?: ""),
+                        "lastSuccessAt" to prefs.getLong("last_success_at", 0L),
+                        "lastFailedStep" to (prefs.getString("last_failed_step", "") ?: ""),
+                        "lastFailureType" to (prefs.getString("last_failure_type", "") ?: ""),
+                        "lastFailureMessage" to (prefs.getString("last_failure_message", "") ?: ""),
+                        "lastFailureAt" to prefs.getLong("last_failure_at", 0L),
+                        "failureCount" to prefs.getInt("failure_count", 0),
+                        "lastBootFailedStep" to (prefs.getString("last_boot_failed_step", "") ?: ""),
+                        "lastBootFailureType" to (prefs.getString("last_boot_failure_type", "") ?: ""),
+                        "lastBootFailureMessage" to (prefs.getString("last_boot_failure_message", "") ?: ""),
+                        "lastBootFailureAt" to prefs.getLong("last_boot_failure_at", 0L),
+                        "bootFailureCount" to prefs.getInt("boot_failure_count", 0)
+                    ))
+                }
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getYaraDatabaseStatus" -> respond(result, YaraForgeRulesStatus.diagnostic(this))
                 "getThreatIntelStatus" -> io.execute {
