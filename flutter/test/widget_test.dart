@@ -71,6 +71,14 @@ void main() {
             'scope': 'Stockage partagé accessible',
             'limitations': ['Zones privées Android inaccessibles'],
           }};
+        case 'getRuntimeAccessStatus':
+          return {'ok': true, 'data': {
+            'androidSdk': 34, 'batteryOptimizationExempt': false,
+            'powerSaveMode': false, 'notificationListenerEnabled': false,
+            'postNotificationsGranted': false, 'selectedFolderAuthorized': false,
+            'allFilesAccessGranted': false,
+            'backgroundPolicy': 'WorkManager',
+          }};
         case 'getThreatIntelStatus':
           return {'ok': true, 'data': {
             'malwareBazaarCount': 0, 'malwareBazaarLastSync': 0,
@@ -101,13 +109,13 @@ void main() {
     expect(find.text('YARA natif'), findsOneWidget);
     expect(find.text('Disponible'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Autoriser l’accès étendu au stockage'),
+      find.text('Vérifier les restrictions batterie Android'),
       220,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Autoriser l’accès étendu au stockage'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Configurer les notifications'),
+      find.text('Configurer la lecture des notifications'),
       180,
       scrollable: find.byType(Scrollable).first,
     );
