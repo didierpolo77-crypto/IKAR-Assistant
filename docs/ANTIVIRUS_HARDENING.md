@@ -14,3 +14,7 @@ Android's app sandbox and scoped-storage permissions prevent IKAR from universal
 ## CI checks
 
 The Android workflow runs Flutter analysis and widget tests, Kotlin/Android unit tests, builds official libyara and the Hev JNI bridge for ARMv7, builds the debug APK, and verifies both native ARMv7 libraries are packaged. Passing CI does not replace installation and functional testing on the target Infinix device.
+
+## Protection preferences
+
+The Flutter settings screen stores the selected protection profile, alert categories, sound/vibration/voice preferences, and scan-frequency preference in Android SharedPreferences. The profiles are configuration presets; they do not bypass Android permissions or automatically enable VPN/firewall services. Notification delivery and worker scheduling must be wired to these stored preferences and validated before those controls are described as enforcing runtime behavior.
