@@ -32,6 +32,33 @@ object YaraForgeRulesStatus {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("version", "") ?: ""
     fun ruleFileCount(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("rule_files", 0)
+
+    fun diagnostic(context: Context): Map<String, Any> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val engineAvailable = NativeYaraEngine.isAvailable()
+        val directory = runCatching { NativeYaraEngine.rulesDirectory(context) }.getOrNull()
+        val actualRuleFiles = directory?.walkTopDown()?.count {
+            it.isFile && (it.extension.equals("yar", true) || it.extension.equals("yara", true))
+        } ?: 0
+        val version = prefs.getString("version", "").orEmpty()
+        val updatedAt = prefs.getLong("updated_at", 0L)
+        val archiveBytes = prefs.getLong("archive_bytes", 0L)
+        val expandedBytes = prefs.getLong("expanded_bytes", 0L)
+        val digest = prefs.getString("sha256", "").orEmpty()
+        val installed = version.isNotBlank() && actualRuleFiles > 0 && engineAvailable
+        return mapOf(
+            "installed" to installed,
+            "version" to version,
+            "status" to status(context),
+            "engineAvailable" to engineAvailable,
+            "ruleFilesOnDisk" to actualRuleFiles,
+            "validatedRuleFiles" to ruleFileCount(context),
+            "updatedAt" to updatedAt,
+            "archiveBytes" to archiveBytes,
+            "expandedBytes" to expandedBytes,
+            "sha256" to digest
+        )
+    }
 }
 
 object YaraForgeRulesScheduler {
