@@ -116,7 +116,15 @@ class YaraForgeUpdateWorker(
             if (prefs.getString("version", "") == tag &&
                 activeRules.walkTopDown().any { it.isFile && (it.extension.equals("yar", true) || it.extension.equals("yara", true)) }
             ) {
-                prefs.edit().putString("status", "Base YARA Forge déjà à jour ($tag).").apply()
+                val validation = NativeYaraEngine.validateRulesDirectory(activeRules)
+                if (!validation.startsWith("OK:")) return fail("Base YARA Forge existante non recompilable : " + validation.removePrefix("ERROR:"))
+                val parts = validation.removePrefix("OK:").split(':')
+                val files = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                val signatures = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                if (files <= 0 || signatures <= 0L) return fail("Le comptage réel des règles YARA est indisponible.")
+                prefs.edit().putInt("rule_files", files).putLong("signature_count", signatures)
+                    .putString("status", "Base YARA Forge déjà à jour ($tag) : $signatures signatures compilées dans $files fichiers.")
+                    .apply()
                 return Result.success()
             }
 
