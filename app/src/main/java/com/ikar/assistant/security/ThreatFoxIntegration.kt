@@ -80,6 +80,16 @@ object ThreatFoxStore {
  private fun countQuery(d:SQLiteDatabase,q:String,args:Array<String>?=null)=d.rawQuery(q,args).use{if(it.moveToFirst())it.getInt(0) else 0}
  fun count(c:Context)=countQuery(db(c),"SELECT COUNT(*) FROM iocs")
  fun activeCount(c:Context)=countQuery(db(c),"SELECT COUNT(*) FROM iocs WHERE expires_at > ?",arrayOf(System.currentTimeMillis().toString()))
+ fun isKnownSha256(c:Context,hash:String,minConfidence:Int=70):Boolean{
+  val normalized=hash.trim().lowercase()
+  if(!normalized.matches(Regex("[a-f0-9]{64}")))return false
+  return db(c).rawQuery("SELECT 1 FROM iocs WHERE lower(value)=? AND ioc_type IN ('sha256_hash','sha256') AND confidence>=? AND expires_at>? LIMIT 1",arrayOf(normalized,minConfidence.toString(),System.currentTimeMillis().toString())).use{it.moveToFirst()}
+ }
+ fun isKnownDomain(c:Context,host:String,minConfidence:Int=70):Boolean{
+  val normalized=host.trim().trimEnd('.').lowercase()
+  if(normalized.isBlank())return false
+  return db(c).rawQuery("SELECT 1 FROM iocs WHERE ioc_type='domain' AND confidence>=? AND expires_at>? AND (lower(value)=? OR ? LIKE '%.' || lower(value)) LIMIT 1",arrayOf(minConfidence.toString(),System.currentTimeMillis().toString(),normalized,normalized)).use{it.moveToFirst()}
+ }
  fun lastSync(c:Context)=c.getSharedPreferences(PREF,0).getLong("last_success",0L)
  fun status(c:Context)=c.getSharedPreferences(PREF,0).getString("status","Aucune synchronisation ThreatFox effectuée.")?:""
  fun record(c:Context,s:String){c.getSharedPreferences(PREF,0).edit().putLong("last_attempt",System.currentTimeMillis()).putString("status",s.take(220)).apply()}
