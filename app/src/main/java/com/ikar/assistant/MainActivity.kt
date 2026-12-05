@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -75,23 +76,60 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        NativeYaraEngine.initialize()
-        InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
-        FirewallTelemetryStore.initialize(this)
-        FolderAuditScheduler.enable(this)
-        YaraForgeRulesScheduler.enable(this)
-        YaraForgeRulesScheduler.updateNow(this)
-        MalwareBazaarSyncScheduler.enable(this)
-        if (MalwareBazaarStore.hasAuthKey(this)) MalwareBazaarSyncScheduler.updateNow(this)
-        if (ThreatFoxStore.hasKey(this)) {
-            ThreatFoxScheduler.enable(this)
-            ThreatFoxScheduler.updateNow(this)
+
+        // Each optional security subsystem is isolated: a native-library, WorkManager,
+        // storage, or preference failure must not prevent Flutter from opening.
+        startupStep("native_yara") { NativeYaraEngine.initialize() }
+        startupStep("installed_app_scan_schedule") {
+            InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
         }
-        if (SecurityCenter.isEmergency(this)) {
-            window.setFlags(
-                android.view.WindowManager.LayoutParams.FLAG_SECURE,
-                android.view.WindowManager.LayoutParams.FLAG_SECURE
-            )
+        startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
+        startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
+        startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
+        startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
+        startupStep("malwarebazaar_schedule") { MalwareBazaarSyncScheduler.enable(this) }
+        startupStep("malwarebazaar_update_enqueue") {
+            if (MalwareBazaarStore.hasAuthKey(this)) MalwareBazaarSyncScheduler.updateNow(this)
+        }
+        startupStep("threatfox_schedule_and_update") {
+            if (ThreatFoxStore.hasKey(this)) {
+                ThreatFoxScheduler.enable(this)
+                ThreatFoxScheduler.updateNow(this)
+            }
+        }
+        startupStep("emergency_window_policy") {
+            if (SecurityCenter.isEmergency(this)) {
+                window.setFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                    android.view.WindowManager.LayoutParams.FLAG_SECURE
+                )
+            }
+        }
+    }
+
+    /**
+     * Records startup failures locally while allowing independent modules and the
+     * Flutter UI to continue. A failed module is not reported as operational.
+     */
+    private inline fun startupStep(name: String, action: () -> Unit) {
+        try {
+            action()
+            getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE).edit()
+                .putString("last_successful_step", name)
+                .putLong("last_success_at", System.currentTimeMillis())
+                .apply()
+        } catch (error: Throwable) {
+            Log.e("IKAR_STARTUP", "Startup step failed: $name", error)
+            runCatching {
+                val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
+                prefs.edit()
+                    .putString("last_failed_step", name)
+                    .putString("last_failure_type", error.javaClass.simpleName)
+                    .putString("last_failure_message", error.message?.take(500) ?: "Erreur sans détail")
+                    .putLong("last_failure_at", System.currentTimeMillis())
+                    .putInt("failure_count", prefs.getInt("failure_count", 0) + 1)
+                    .apply()
+            }.onFailure { Log.e("IKAR_STARTUP", "Unable to persist startup diagnostics", it) }
         }
     }
 
@@ -103,11 +141,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
-        SharedStorageBehaviorMonitor.start(this)
+        startupStep("shared_storage_monitor_start") { SharedStorageBehaviorMonitor.start(this) }
     }
 
     override fun onStop() {
-        SharedStorageBehaviorMonitor.stop()
+        runCatching { SharedStorageBehaviorMonitor.stop() }
+            .onFailure { Log.e("IKAR_STARTUP", "Unable to stop shared-storage monitor cleanly", it) }
         super.onStop()
     }
 
