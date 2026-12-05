@@ -1107,6 +1107,8 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   bool _busy = false;
   bool _onlineConfigured = false;
   bool _testingConnection = false;
+  String _selectedProvider = 'huggingface';
+  bool _savingProvider = false;
 
   @override
   void initState() {
@@ -1117,9 +1119,33 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   Future<void> _loadAiStatus() async {
     try {
       final status = await callNative('getAiApiStatus');
-      if (mounted) setState(() => _onlineConfigured = status['configured'] == true);
+      if (mounted) setState(() {
+        _onlineConfigured = status['configured'] == true;
+        final provider = status['provider']?.toString();
+        if (provider == 'gemini' || provider == 'huggingface') _selectedProvider = provider!;
+      });
     } catch (_) {
       if (mounted) setState(() => _onlineConfigured = false);
+    }
+  }
+
+  Future<void> _selectProvider(String? provider) async {
+    if (provider == null || _savingProvider || provider == _selectedProvider) return;
+    setState(() => _savingProvider = true);
+    try {
+      await callNative('saveAiProvider', {'provider': provider});
+      if (!mounted) return;
+      setState(() => _selectedProvider = provider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Fournisseur IA sélectionné : ${provider == 'gemini' ? 'Gemini Flash' : 'Hugging Face'}.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Impossible de changer de fournisseur : ${error.toString().replaceFirst('Exception: ', '')}')),
+      );
+    } finally {
+      if (mounted) setState(() => _savingProvider = false);
     }
   }
 
@@ -1130,7 +1156,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
       final result = await callNative('testAiConnection');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Connexion Vercel + modèle IA confirmée (${result['model'] ?? 'modèle distant'}).')),
+        SnackBar(content: Text('Connexion Vercel + ${_selectedProvider == 'gemini' ? 'Gemini Flash' : 'Hugging Face'} confirmée (${result['model'] ?? 'modèle distant'}).')),
       );
     } catch (error) {
       if (!mounted) return;
@@ -1229,9 +1255,23 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
           children: [
             Text(
               _onlineConfigured
-                ? 'Modèle IA en ligne configuré via Vercel + Hugging Face. En cas de panne réseau, IKAR utilise son moteur local.'
-                : 'Mode hors connexion actif. Appuie sur l’icône nuage pour configurer le jeton API et activer le modèle IA en ligne.',
+                ? 'Connexion IA configurée via Vercel. Fournisseur sélectionné : ${_selectedProvider == 'gemini' ? 'Gemini Flash' : 'Hugging Face'}. En cas de panne, IKAR utilise son moteur local.'
+                : 'Mode hors connexion actif. Configure le jeton IKAR puis choisis ton fournisseur IA.',
               style: const TextStyle(color: muted, fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: _selectedProvider,
+              decoration: const InputDecoration(
+                labelText: 'Fournisseur IA',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: const [
+                DropdownMenuItem(value: 'gemini', child: Text('Google Gemini Flash')),
+                DropdownMenuItem(value: 'huggingface', child: Text('Hugging Face')),
+              ],
+              onChanged: _savingProvider ? null : _selectProvider,
             ),
             if (_onlineConfigured) Align(
               alignment: Alignment.centerRight,
