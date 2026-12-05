@@ -58,15 +58,28 @@ object ThreatFoxStore {
   try{
    val now=System.currentTimeMillis()
    items.distinctBy{it.id}.forEach{v->
-    if(v.id.isBlank()||v.value.isBlank()||v.type.isBlank())return@forEach
-    val exists=d.rawQuery("SELECT 1 FROM iocs WHERE id=?",arrayOf(v.id)).use{it.moveToFirst()}
-    val expiry=parseDate(v.firstSeen)?.plus(180L*24*60*60*1000)?:now+180L*24*60*60*1000
-    val row=ContentValues().apply{
-     put("id",v.id);put("value",v.value);put("ioc_type",v.type);put("threat",v.threat);put("malware",v.malware)
-     put("confidence",v.confidence.coerceIn(0,100));put("first_seen",v.firstSeen);put("last_seen",v.lastSeen)
-     put("reference",v.reference);put("tags",v.tags.distinct().take(40).joinToString("|"));put("expires_at",expiry);put("updated_at",now)
+    if(v.id.isBlank()||v.id.length>64||v.value.isBlank()||v.value.length>2048||v.type.isBlank()||v.type.length>80)return@forEach
+    val old=d.rawQuery("SELECT value,ioc_type,threat,malware,confidence,first_seen,last_seen,reference,tags FROM iocs WHERE id=?",arrayOf(v.id)).use{cur->
+     if(!cur.moveToFirst())null else StoredIoc(
+      cur.getString(0),cur.getString(1),cur.getString(2),cur.getString(3),cur.getInt(4),
+      cur.getString(5),cur.getString(6),cur.getString(7),cur.getString(8).orEmpty()
+     )
     }
-    d.insertWithOnConflict("iocs",null,row,SQLiteDatabase.CONFLICT_REPLACE);if(!exists)added++
+    if(old==null)added++
+    val first=v.firstSeen?.takeIf{it.isNotBlank()}?:old?.firstSeen
+    val last=v.lastSeen?.takeIf{it.isNotBlank()}?:old?.lastSeen
+    val newest=listOfNotNull(parseDate(first),parseDate(last)).maxOrNull()?:now
+    val tags=(old?.tags.orEmpty().split('|','\u001f')+v.tags).map{it.trim()}.filter{it.isNotBlank()}.distinct().take(40)
+    val row=ContentValues().apply{
+     put("id",v.id);put("value",v.value);put("ioc_type",v.type)
+     put("threat",v.threat?.takeIf{it.isNotBlank()}?:old?.threat)
+     put("malware",v.malware?.takeIf{it.isNotBlank()}?:old?.malware)
+     put("confidence",v.confidence.coerceIn(0,100));put("first_seen",first);put("last_seen",last)
+     put("reference",v.reference?.takeIf{it.isNotBlank()}?:old?.reference)
+     put("tags",tags.joinToString("|"));put("expires_at",newest+180L*24*60*60*1000)
+     put("updated_at",now)
+    }
+    d.insertWithOnConflict("iocs",null,row,SQLiteDatabase.CONFLICT_REPLACE)
    }
    d.setTransactionSuccessful()
   }finally{d.endTransaction()}
@@ -85,16 +98,30 @@ object ThreatFoxStore {
   if(!normalized.matches(Regex("[a-f0-9]{64}")))return false
   return db(c).rawQuery("SELECT 1 FROM iocs WHERE lower(value)=? AND ioc_type IN ('sha256_hash','sha256') AND confidence>=? AND expires_at>? LIMIT 1",arrayOf(normalized,minConfidence.toString(),System.currentTimeMillis().toString())).use{it.moveToFirst()}
  }
+ private fun normalizeDomain(raw:String):String?{
+  val host=raw.trim().trimEnd('.').lowercase(java.util.Locale.ROOT)
+  if(host.isBlank()||host.length>253||host.contains("://")||host.contains('/')||host.contains(':')||host.contains('*')||host.contains('@'))return null
+  val ascii=runCatching{java.net.IDN.toASCII(host,java.net.IDN.USE_STD3_ASCII_RULES).lowercase(java.util.Locale.ROOT)}.getOrNull()?:return null
+  if(ascii.split('.').any{it.isBlank()||it.length>63||!it.matches(Regex("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"))})return null
+  return ascii
+ }
  fun isKnownDomain(c:Context,host:String,minConfidence:Int=70):Boolean{
-  val normalized=host.trim().trimEnd('.').lowercase()
-  if(normalized.isBlank())return false
-  return db(c).rawQuery("SELECT 1 FROM iocs WHERE ioc_type='domain' AND confidence>=? AND expires_at>? AND (lower(value)=? OR ? LIKE '%.' || lower(value)) LIMIT 1",arrayOf(minConfidence.toString(),System.currentTimeMillis().toString(),normalized,normalized)).use{it.moveToFirst()}
+  val normalized=normalizeDomain(host)?:return false
+  return db(c).rawQuery("SELECT 1 FROM iocs WHERE ioc_type='domain' AND confidence>=? AND expires_at>? AND (lower(value)=? OR ? LIKE '%.' || lower(value)) LIMIT 1",arrayOf(minConfidence.coerceIn(0,100).toString(),System.currentTimeMillis().toString(),normalized,normalized)).use{it.moveToFirst()}
+ }
+ fun isKnownUrl(c:Context,rawUrl:String,minConfidence:Int=70):Boolean{
+  val uri=runCatching{java.net.URI(rawUrl.trim()).normalize()}.getOrNull()?:return false
+  if(uri.scheme?.lowercase() !in setOf("http","https")||uri.host.isNullOrBlank()||uri.rawUserInfo!=null)return false
+  val host=normalizeDomain(uri.host)?:return false
+  val port=if(uri.port>=0)":\u0024{uri.port}" else ""
+  val normalized=uri.scheme.lowercase()+"://"+host+port+uri.rawPath.orEmpty()+(uri.rawQuery?.let{"?"+it}?: "")
+  return db(c).rawQuery("SELECT 1 FROM iocs WHERE ioc_type='url' AND value=? AND confidence>=? AND expires_at>? LIMIT 1",arrayOf(normalized,minConfidence.coerceIn(0,100).toString(),System.currentTimeMillis().toString())).use{it.moveToFirst()}
  }
  fun lastSync(c:Context)=c.getSharedPreferences(PREF,0).getLong("last_success",0L)
  fun status(c:Context)=c.getSharedPreferences(PREF,0).getString("status","Aucune synchronisation ThreatFox effectuée.")?:""
  fun record(c:Context,s:String){c.getSharedPreferences(PREF,0).edit().putLong("last_attempt",System.currentTimeMillis()).putString("status",s.take(220)).apply()}
  fun success(c:Context,received:Int,added:Int){
-  val message="OK : "+received+" IOC reçus, "+added+" nouveaux ; "+count(c)+" conservés, "+activeCount(c)+" non expirés."
+  val message="OK : "+received+" IOC reçus, "+added+" nouveaux ; "+count(c)+" conservés, "+activeCount(c)+" non expirés. Flux récent 7 jours."
   c.getSharedPreferences(PREF,0).edit().putLong("last_success",System.currentTimeMillis()).putLong("last_attempt",System.currentTimeMillis()).putString("status",message).apply()
  }
 }
