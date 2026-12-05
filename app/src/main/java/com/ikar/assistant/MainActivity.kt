@@ -67,7 +67,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NativeYaraEngine.initialize()
-        InstalledAppScanScheduler.enable(this)
+        InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
         FirewallTelemetryStore.initialize(this)
         FolderAuditScheduler.enable(this)
         YaraForgeRulesScheduler.enable(this)
@@ -122,6 +122,7 @@ class MainActivity : FlutterActivity() {
             }
             (settings["scanFrequency"] as? String)?.let { putString("scanFrequency", it) }
         }.apply()
+        InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
     }
 
     private fun handleNativeMethod(call: MethodCall, result: MethodChannel.Result) {

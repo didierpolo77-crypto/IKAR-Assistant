@@ -672,7 +672,7 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
     final next={...values,'profile':p,...presets[p]!};setState(()=>values=next);_save(next);
   }
   Widget _toggle(String key,String label,String help)=>SwitchListTile(
-    value:values[key]==true,activeColor:green,title:Text(label),subtitle:Text(help,style:const TextStyle(color:muted,fontSize:12)),
+    value:values[key]==true,activeThumbColor:green,title:Text(label),subtitle:Text(help,style:const TextStyle(color:muted,fontSize:12)),
     onChanged:(v){final next={...values,key:v};setState(()=>values=next);_save(next);}
   );
   @override
@@ -680,9 +680,15 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
     appBar:AppBar(title:const Text('Réglages de protection'),actions:[if(saving)const Padding(padding:EdgeInsets.all(16),child:SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)))]),
     body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
       const Text('NIVEAU DE PROTECTION',style:TextStyle(color:green,fontWeight:FontWeight.bold)),
-      ...[('balanced','Équilibré','Usage quotidien'),('reinforced','Renforcé','Alertes et contrôles plus fréquents'),('strict','Strict','Toutes les catégories d’alertes activées'),('custom','Personnalisé','Réglages individuels')].map((p)=>RadioListTile<String>(
-        value:p.$1,groupValue:values['profile'] as String,activeColor:green,title:Text(p.$2),subtitle:Text(p.$3,style:const TextStyle(color:muted,fontSize:12)),onChanged:(v){if(v!=null)_profile(v);}
-      )),
+      RadioGroup<String>(
+        groupValue: values['profile'] as String,
+        onChanged: (v) { if (v != null) _profile(v); },
+        child: Column(children: [
+          ...[('balanced','Équilibré','Usage quotidien'),('reinforced','Renforcé','Alertes et contrôles plus fréquents'),('strict','Strict','Toutes les catégories d’alertes activées'),('custom','Personnalisé','Réglages individuels')].map((p)=>RadioListTile<String>(
+            value:p.$1,title:Text(p.$2),subtitle:Text(p.$3,style:const TextStyle(color:muted,fontSize:12))
+          )),
+        ]),
+      ),
       const Divider(),const Text('NOTIFICATIONS',style:TextStyle(color:green,fontWeight:FontWeight.bold)),
       _toggle('notifyCritical','Alertes critiques','Menace confirmée ou risque critique'),
       _toggle('notifyHigh','Alertes élevées','Comportement ou connexion dangereux'),

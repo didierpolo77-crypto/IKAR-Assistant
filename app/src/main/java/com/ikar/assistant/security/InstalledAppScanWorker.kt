@@ -45,17 +45,22 @@ object InstalledAppScanScheduler {
     private const val PERIODIC = "ikar_installed_apps_weekly_scan"
     private const val FULL_SCAN = "ikar_installed_apps_full_scan"
 
-    fun enable(context: Context) {
+    fun enable(context: Context, frequency: String = "daily") {
+        val manager = WorkManager.getInstance(context)
+        if (frequency == "onDemand") {
+            manager.cancelUniqueWork(PERIODIC)
+            manager.cancelUniqueWork(FULL_SCAN)
+            return
+        }
+        val intervalHours = if (frequency == "twiceDaily") 12L else 24L
         val constraints = Constraints.Builder()
             .setRequiresBatteryNotLow(true)
             .setRequiresCharging(true)
             .build()
-        val request = PeriodicWorkRequestBuilder<InstalledAppScanWorker>(7, TimeUnit.DAYS)
+        val request = PeriodicWorkRequestBuilder<InstalledAppScanWorker>(intervalHours, TimeUnit.HOURS)
             .setConstraints(constraints)
             .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request
-        )
+        manager.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
     fun scanAllNow(context: Context) {
@@ -320,25 +325,38 @@ class InstalledAppScanWorker(
     }
 
     private fun notifySummary(summary: InstalledAppScanSummary, targetPackage: String?) {
-        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Antivirus IKAR en arrière-plan", NotificationManager.IMPORTANCE_HIGH)
-            )
-        }
+        val prefs = applicationContext.getSharedPreferences("ikar_protection_settings", Context.MODE_PRIVATE)
+        // Static APK findings are review signals, not proof of infection. They use the "high" alert preference.
+        val categoryEnabled = if (summary.hasDetections) prefs.getBoolean("notifyHigh", true)
+            else prefs.getBoolean("notifyModerate", true)
+        if (!categoryEnabled) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        val title = if (summary.hasDetections) "IKAR — éléments à examiner" else "IKAR — analyse incomplète"
+
+        val sound = prefs.getBoolean("sound", true)
+        val vibration = prefs.getBoolean("vibration", true)
+        val channelId = "${CHANNEL}_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}"
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(channelId, "Alertes antivirus IKAR", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(if (sound) android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION) else null,
+                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build())
+                enableVibration(vibration)
+                if (vibration) vibrationPattern = longArrayOf(0, 250, 150, 250)
+            }
+            manager.createNotificationChannel(channel)
+        }
+        val title = if (summary.hasDetections) "IKAR — activité à examiner" else "IKAR — analyse incomplète"
         val message = buildString {
             append("${summary.scannedPackages} applications et ${summary.scannedApkFiles} APK examinés.")
-            if (summary.detections.isNotEmpty()) append(" ${summary.detections.size} signalement(s).")
+            if (summary.detections.isNotEmpty()) append(" ${summary.detections.size} signalement(s) à vérifier.")
             if (summary.unscanned.isNotEmpty()) append(" ${summary.unscanned.size} élément(s) non analysé(s).")
-            if (summary.partial.isNotEmpty()) append(" ${summary.partial.size} APK analysé(s) avec le moteur de secours limité.")
+            if (summary.partial.isNotEmpty()) append(" ${summary.partial.size} APK avec couverture partielle.")
             if (targetPackage != null) append(" Paquet : $targetPackage.")
         }
-        val details = (summary.detections + summary.unscanned).take(8).joinToString("\n")
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
+        val details = (summary.detections + summary.unscanned + summary.partial).take(8).joinToString("\n")
+        val notification = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(title)
             .setContentText(message)
