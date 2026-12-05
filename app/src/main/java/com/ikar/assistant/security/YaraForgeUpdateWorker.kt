@@ -181,16 +181,26 @@ class YaraForgeUpdateWorker(
                 staging.deleteRecursively()
                 return fail("Règles YARA Forge rejetées par libyara : " + validation.removePrefix("ERROR:"))
             }
+            // Parse and validate counts BEFORE swapping the active directory.
+            val validationParts = validation.removePrefix("OK:").split(':')
+            val validatedFiles = validationParts.getOrNull(0)?.toIntOrNull()
+                ?: run {
+                    staging.deleteRecursively()
+                    return fail("libyara n'a pas fourni le nombre réel de fichiers compilés.")
+                }
+            val signatureCount = validationParts.getOrNull(1)?.toLongOrNull()
+                ?: run {
+                    staging.deleteRecursively()
+                    return fail("libyara n'a pas fourni le nombre réel de signatures compilées.")
+                }
+            if (validatedFiles <= 0 || signatureCount <= 0L) {
+                staging.deleteRecursively()
+                return fail("La base validée ne contient aucun fichier ou aucune règle YARA compilée.")
+            }
             if (!NativeYaraEngine.activateRulesDirectory(applicationContext, staging)) {
                 staging.deleteRecursively()
                 return fail("Impossible d'activer la nouvelle base ; l'ancienne base est conservée.")
             }
-
-            val validationParts = validation.removePrefix("OK:").split(':')
-            val validatedFiles = validationParts.getOrNull(0)?.toIntOrNull() ?: extracted
-            val signatureCount = validationParts.getOrNull(1)?.toLongOrNull()
-                ?: return fail("libyara n'a pas fourni le nombre réel de signatures compilées.")
-            if (signatureCount <= 0L) return fail("La base validée ne contient aucune règle YARA compilée.")
             prefs.edit()
                 .putString("version", tag)
                 .putInt("rule_files", validatedFiles)
