@@ -67,6 +67,9 @@ class FolderAuditWorker(
 
     override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences("ikar_security_center", Context.MODE_PRIVATE)
+        val monitorState = applicationContext.getSharedPreferences("ikar_background_file_monitor", Context.MODE_PRIVATE)
+        val startedAt = System.currentTimeMillis()
+        monitorState.edit().putLong("last_attempt_at", startedAt).putString("last_status", "Analyse en cours").apply()
         val broadStorageGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             Environment.isExternalStorageManager()
         val rawUri = prefs.getString("monitored_folder_uri", null)
@@ -74,12 +77,28 @@ class FolderAuditWorker(
             broadStorageGranted -> Uri.fromFile(Environment.getExternalStorageDirectory())
             prefs.getBoolean("folder_monitoring_enabled", false) && !rawUri.isNullOrBlank() ->
                 runCatching { Uri.parse(rawUri) }.getOrNull() ?: return Result.failure()
-            else -> return Result.success()
+            else -> {
+                monitorState.edit()
+                    .putLong("last_completed_at", System.currentTimeMillis())
+                    .putString("last_status", "Inactif : autorise l'accès à tous les fichiers ou sélectionne un dossier à surveiller.")
+                    .putString("scope", "aucun")
+                    .apply()
+                return Result.success()
+            }
         }
 
         return try {
             val report = SecurityCenter.auditFolder(applicationContext, uri)
             val downloadScan = DownloadedFileScanner.scanTree(applicationContext, uri)
+            monitorState.edit()
+                .putLong("last_completed_at", System.currentTimeMillis())
+                .putString("last_status", if (downloadScan.unscanned.isEmpty()) "Analyse terminée" else "Analyse partielle : certains fichiers n'ont pas pu être vérifiés")
+                .putString("scope", if (broadStorageGranted) "stockage partagé accessible" else "dossier autorisé")
+                .putInt("last_scanned_count", downloadScan.scanned)
+                .putInt("last_flagged_count", downloadScan.flagged.size)
+                .putInt("last_unscanned_count", downloadScan.unscanned.size)
+                .putInt("last_behavior_changes", report.changed)
+                .apply()
             val alert = report.alert || downloadScan.hasAlerts
             if (alert) {
                 val details = buildList {
@@ -94,9 +113,19 @@ class FolderAuditWorker(
                 showAlert(message)
             }
             Result.success()
-        } catch (_: SecurityException) {
+        } catch (error: SecurityException) {
+            monitorState.edit()
+                .putLong("last_completed_at", System.currentTimeMillis())
+                .putString("last_status", "Accès refusé : autorisation de stockage à renouveler.")
+                .putString("last_error", error.javaClass.simpleName)
+                .apply()
             Result.failure()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            monitorState.edit()
+                .putLong("last_completed_at", System.currentTimeMillis())
+                .putString("last_status", "Échec temporaire : nouvelle tentative programmée.")
+                .putString("last_error", error.javaClass.simpleName)
+                .apply()
             Result.retry()
         }
     }
