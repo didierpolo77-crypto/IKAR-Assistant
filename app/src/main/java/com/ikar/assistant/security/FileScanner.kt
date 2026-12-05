@@ -144,7 +144,9 @@ object FileScanner {
                 indicators += "Règle YARA locale ${match.rule} : ${match.detail}"
             }
             // Enrich local YARA/hash results with MalwareBazaar metadata. Only hashes and rule names leave the device.
-            val malwareBazaar = if (enrichOnline) MalwareBazaarClient.enrich(context, hash, yaraMatches.map { it.rule }) else null
+            val malwareBazaar = MalwareBazaarClient.enrich(
+                context, hash, yaraMatches.map { it.rule }, allowNetwork = enrichOnline
+            )
             if (malwareBazaar?.exactHashMatch == true) {
                 indicators += "Empreinte SHA-256 confirmée dans MalwareBazaar${malwareBazaar.family?.let { " : famille $it" } ?: ""}."
             } else if (malwareBazaar?.relatedRuleFamilies?.isNotEmpty() == true) {
