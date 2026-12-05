@@ -15,9 +15,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * loopback SOCKS5 transport. Do not run a second VpnService for DNS filtering:
  * Android permits one active VPN per user/profile.
  *
- * DNS reputation is not yet injected into this packet path. Until that work is
- * completed, this service reports transport/policy readiness separately from
- * Web Shield verdict coverage.
+ * The loopback SOCKS5 relay passively observes plaintext DNS A/AAAA answers
+ * (UDP/53 and TCP/53) into a bounded TTL cache. Original-flow callbacks correlate
+ * destination IPs with URLhaus and high-confidence ThreatFox host snapshots.
+ * DoH/DoT/DoQ payloads remain encrypted and cannot be domain-classified here.
  */
 class IkarDnsFirewallService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
