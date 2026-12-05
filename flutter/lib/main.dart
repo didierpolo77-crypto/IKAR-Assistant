@@ -668,7 +668,7 @@ class _ModulePageState extends State<ModulePage> {
             await callNative('openSafeBrowser');
           })),
         ] else if (title == 'Notifications') ...[
-          _notice('Après activation de l’accès spécial Android, IKAR observe les notifications des applications et conserve uniquement les métadonnées locales. Le texte et les codes de vérification ne sont jamais enregistrés.'),
+          _notice('Après activation de l’autorisation « Accès aux notifications » dans Android, IKAR observe les événements publiés par les applications et conserve uniquement les métadonnées locales. Le texte et les codes de vérification ne sont jamais enregistrés.'),
           _detail('Autorisation Android', notificationStatus?['accessEnabled'] == true ? 'Accordée' : 'À activer'),
           _detail('Service connecté', notificationStatus?['listenerConnected'] == true ? 'Connecté' : 'En attente / déconnecté'),
           _detail('Notifications reçues ou mises à jour', '${notificationStatus?['notificationsSeen'] ?? 0}'),
