@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="ikar-yara-forge-") as temporary:
         if len(entries) > MAX_ENTRIES:
             fail("YARA Forge archive contains more than 100,000 ZIP entries")
         for entry in entries:
-            raw_name = entry.filename.replace("\\\\", "/")
+            raw_name = entry.filename.replace("\\", "/")
             trimmed = raw_name.rstrip("/")
             parts = trimmed.split("/") if trimmed else []
             path = pathlib.PurePosixPath(raw_name)
