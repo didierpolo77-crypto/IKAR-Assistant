@@ -1103,7 +1103,7 @@ class AssistantChatPage extends StatefulWidget {
 class _AssistantChatPageState extends State<AssistantChatPage> {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
-  final List<Map<String, String>> _messages = [];
+  final List<Map<String, dynamic>> _messages = [];
   bool _busy = false;
   bool _onlineConfigured = false;
   bool _testingConnection = false;
@@ -1184,6 +1184,30 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
     );
   }
 
+  Future<void> _executeAgentAction(Map<String, dynamic> action) async {
+    final actionId = action['id']?.toString() ?? '';
+    final params = action['parameters'] is Map ? Map<String, dynamic>.from(action['parameters'] as Map) : <String, dynamic>{};
+    final needsConfirmation = action['requiresConfirmation'] == true;
+    var confirmed = false;
+    if (needsConfirmation) {
+      confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirmer l’action IKAR'),
+        content: Text(actionId == 'open_app' ? 'Gemini propose d’ouvrir ' + (params['app_name']?.toString() ?? 'cette application') + '. Autorises-tu cette ouverture ?' : 'Autorises-tu cette action ?'),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Confirmer'))],
+      )) ?? false;
+      if (!confirmed || !mounted) return;
+    }
+    try {
+      final result = await callNative('executeAgentAction', {'actionId': actionId, 'parameters': params, 'confirmed': confirmed});
+      if (!mounted) return;
+      final message = actionId == 'device_status' ? 'Diagnostic de l’appareil récupéré.' : actionId == 'protection_status' ? 'État des protections récupéré.' : 'Application ouverte : ' + (result['appName']?.toString() ?? params['app_name']?.toString() ?? 'OK');
+      setState(() => _messages.add({'role': 'assistant', 'text': message}));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _messages.add({'role': 'assistant', 'text': 'Action non exécutée : ' + error.toString().replaceFirst('Exception: ', '')}));
+    }
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -1206,9 +1230,12 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
     try {
       final response = await callNative('chat', {'message': question, 'history': history});
       if (!mounted) return;
+      final plan = response['agentPlan'] is Map ? Map<String, dynamic>.from(response['agentPlan'] as Map) : null;
+      final action = plan?['action'] is Map ? Map<String, dynamic>.from(plan!['action'] as Map) : null;
       setState(() => _messages.add({
         'role': 'assistant',
         'text': (response['answer'] ?? 'Le moteur IKAR n’a retourné aucune réponse.').toString(),
+        if (action != null && action['id'] != 'none') 'agentAction': action,
       }));
       if (response['mode'] == 'offline-fallback' && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1319,7 +1346,19 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: user ? green.withValues(alpha: 0.35) : const Color(0xFF26352B)),
                     ),
-                    child: Text(message['text'] ?? '', style: const TextStyle(height: 1.4)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(message['text']?.toString() ?? '', style: const TextStyle(height: 1.4)),
+                      if (message['agentAction'] is Map) ...[
+                        const SizedBox(height: 10),
+                        Builder(builder: (context) {
+                          final action = Map<String, dynamic>.from(message['agentAction'] as Map);
+                          final id = action['id']?.toString() ?? '';
+                          final params = action['parameters'] is Map ? Map<String, dynamic>.from(action['parameters'] as Map) : <String, dynamic>{};
+                          final label = id == 'device_status' ? 'Consulter l’état de l’appareil' : id == 'protection_status' ? 'Consulter les protections' : 'Ouvrir ' + (params['app_name']?.toString() ?? 'application');
+                          return OutlinedButton.icon(onPressed: _busy ? null : () => _executeAgentAction(action), icon: const Icon(Icons.play_arrow), label: Text(label));
+                        }),
+                      ],
+                    ]),
                   ),
                 );
               },
