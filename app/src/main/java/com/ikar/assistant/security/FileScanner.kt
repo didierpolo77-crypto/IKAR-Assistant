@@ -185,7 +185,7 @@ object FileScanner {
                             }
                             info.providers.orEmpty().forEach { provider ->
                                 val permission = listOfNotNull(
-                                    provider.permission, provider.readPermission, provider.writePermission
+                                    provider.readPermission, provider.writePermission
                                 ).filter { it.isNotBlank() }.distinct().joinToString(", ").ifBlank { null }
                                 add(ApkComponentRiskAnalyzer.Component(provider.name, "fournisseur", provider.exported, permission))
                             }

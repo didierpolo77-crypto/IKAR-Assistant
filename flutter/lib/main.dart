@@ -122,11 +122,10 @@ class DashboardPage extends StatelessWidget {
       onDestinationSelected: (index) {
         if (index == 1) {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const AssistantChatPage()));
-        } else if (index == 2 || index == 3) {
-          final label = index == 2 ? 'Historique' : 'Réglages';
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$label : écran dédié encore à intégrer.')),
-          );
+        } else if (index == 2) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const SecurityHistoryPage()));
+        } else if (index == 3) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const ProtectionSettingsPage()));
         }
       },
     ),
@@ -642,6 +641,71 @@ class _ModulePageState extends State<ModulePage> {
   );
 }
 
+class ProtectionSettingsPage extends StatefulWidget {
+  const ProtectionSettingsPage({super.key});
+  @override
+  State<ProtectionSettingsPage> createState() => _ProtectionSettingsPageState();
+}
+class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
+  Map<String, dynamic> values = {'profile':'balanced','notifyCritical':true,'notifyHigh':true,'notifyModerate':true,'notifyInfo':false,'sound':true,'vibration':true,'announceByVoice':false,'scanFrequency':'daily'};
+  bool loading=true, saving=false;
+  @override
+  void initState(){super.initState();_load();}
+  Future<void> _load() async {
+    try { final v=await callNative('getProtectionSettings'); if(mounted)setState(()=>values={...values,...v}); }
+    catch(e) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Réglages indisponibles : $e'))); }
+    finally { if(mounted)setState(()=>loading=false); }
+  }
+  Future<void> _save(Map<String,dynamic> next) async {
+    setState(()=>saving=true);
+    try { final v=await callNative('saveProtectionSettings',{'settings':next}); if(mounted)setState(()=>values={...values,...v}); }
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Enregistrement impossible : $e')));}
+    finally{if(mounted)setState(()=>saving=false);}
+  }
+  void _profile(String p) {
+    final presets=<String,Map<String,dynamic>>{
+      'balanced':{'notifyCritical':true,'notifyHigh':true,'notifyModerate':true,'notifyInfo':false,'scanFrequency':'daily'},
+      'reinforced':{'notifyCritical':true,'notifyHigh':true,'notifyModerate':true,'notifyInfo':true,'scanFrequency':'twiceDaily'},
+      'strict':{'notifyCritical':true,'notifyHigh':true,'notifyModerate':true,'notifyInfo':true,'scanFrequency':'onDemand'},
+      'custom':<String,dynamic>{}
+    };
+    final next={...values,'profile':p,...presets[p]!};setState(()=>values=next);_save(next);
+  }
+  Widget _toggle(String key,String label,String help)=>SwitchListTile(
+    value:values[key]==true,activeColor:green,title:Text(label),subtitle:Text(help,style:const TextStyle(color:muted,fontSize:12)),
+    onChanged:(v){final next={...values,key:v};setState(()=>values=next);_save(next);}
+  );
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Réglages de protection'),actions:[if(saving)const Padding(padding:EdgeInsets.all(16),child:SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)))]),
+    body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+      const Text('NIVEAU DE PROTECTION',style:TextStyle(color:green,fontWeight:FontWeight.bold)),
+      ...[('balanced','Équilibré','Usage quotidien'),('reinforced','Renforcé','Alertes et contrôles plus fréquents'),('strict','Strict','Toutes les catégories d’alertes activées'),('custom','Personnalisé','Réglages individuels')].map((p)=>RadioListTile<String>(
+        value:p.$1,groupValue:values['profile'] as String,activeColor:green,title:Text(p.$2),subtitle:Text(p.$3,style:const TextStyle(color:muted,fontSize:12)),onChanged:(v){if(v!=null)_profile(v);}
+      )),
+      const Divider(),const Text('NOTIFICATIONS',style:TextStyle(color:green,fontWeight:FontWeight.bold)),
+      _toggle('notifyCritical','Alertes critiques','Menace confirmée ou risque critique'),
+      _toggle('notifyHigh','Alertes élevées','Comportement ou connexion dangereux'),
+      _toggle('notifyModerate','Alertes modérées','Événement à vérifier'),
+      _toggle('notifyInfo','Informations','Rapports non urgents'),
+      const Divider(),const Text('PRÉFÉRENCES',style:TextStyle(color:green,fontWeight:FontWeight.bold)),
+      _toggle('sound','Son','Préférence sonore des alertes'),
+      _toggle('vibration','Vibration','Préférence de vibration'),
+      _toggle('announceByVoice','Annonce vocale','Préférence enregistrée, moteur vocal requis'),
+      DropdownButtonFormField<String>(
+        value:values['scanFrequency'] as String,decoration:const InputDecoration(labelText:'Fréquence des analyses planifiées'),
+        items:const [DropdownMenuItem(value:'daily',child:Text('Quotidienne')),DropdownMenuItem(value:'twiceDaily',child:Text('Deux fois par jour')),DropdownMenuItem(value:'onDemand',child:Text('À la demande'))],
+        onChanged:(v){if(v!=null){final next={...values,'scanFrequency':v};setState(()=>values=next);_save(next);}}
+      ),
+      const SizedBox(height:14),
+      const Text('Les réglages sont stockés localement. Les profils modifient les préférences et catégories d’alertes ; les protections nécessitant une permission Android ou un service réseau restent soumises à leur activation distincte.',style:TextStyle(color:muted,fontSize:12,height:1.4))
+    ])
+  );
+}
+class SecurityHistoryPage extends StatelessWidget {
+  const SecurityHistoryPage({super.key});
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Historique de sécurité')),body:const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('Les historiques antivirus, quarantaine et pare-feu restent consultables dans leurs modules respectifs. La centralisation complète dans un journal unique reste à réaliser.',textAlign:TextAlign.center,style:TextStyle(color:muted)))));
+}
 class DiagnosticPage extends StatelessWidget {
   const DiagnosticPage({super.key});
   Future<Map<String, dynamic>> _load() async {

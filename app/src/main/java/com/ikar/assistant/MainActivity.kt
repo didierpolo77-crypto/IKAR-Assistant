@@ -98,6 +98,32 @@ class MainActivity : FlutterActivity() {
         super.onStop()
     }
 
+    private fun protectionSettings(): Map<String, Any> {
+        val prefs = getSharedPreferences("ikar_protection_settings", MODE_PRIVATE)
+        return mapOf(
+            "profile" to (prefs.getString("profile", "balanced") ?: "balanced"),
+            "notifyCritical" to prefs.getBoolean("notifyCritical", true),
+            "notifyHigh" to prefs.getBoolean("notifyHigh", true),
+            "notifyModerate" to prefs.getBoolean("notifyModerate", true),
+            "notifyInfo" to prefs.getBoolean("notifyInfo", false),
+            "sound" to prefs.getBoolean("sound", true),
+            "vibration" to prefs.getBoolean("vibration", true),
+            "announceByVoice" to prefs.getBoolean("announceByVoice", false),
+            "scanFrequency" to (prefs.getString("scanFrequency", "daily") ?: "daily")
+        )
+    }
+
+    private fun saveProtectionSettings(settings: Map<String, Any?>) {
+        val prefs = getSharedPreferences("ikar_protection_settings", MODE_PRIVATE)
+        prefs.edit().apply {
+            (settings["profile"] as? String)?.let { putString("profile", it) }
+            listOf("notifyCritical", "notifyHigh", "notifyModerate", "notifyInfo", "sound", "vibration", "announceByVoice").forEach { key ->
+                (settings[key] as? Boolean)?.let { putBoolean(key, it) }
+            }
+            (settings["scanFrequency"] as? String)?.let { putString("scanFrequency", it) }
+        }.apply()
+    }
+
     private fun handleNativeMethod(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
@@ -132,6 +158,12 @@ class MainActivity : FlutterActivity() {
                     "configured" to (readAiApiToken() != null),
                     "endpoint" to AI_CHAT_ENDPOINT
                 ))
+                "getProtectionSettings" -> respond(result, protectionSettings())
+                "saveProtectionSettings" -> {
+                    val settings = call.argument<Map<String, Any?>>("settings")
+                    if (settings == null) fail(result, "INVALID_PROTECTION_SETTINGS", "Paramètres de protection manquants.")
+                    else { saveProtectionSettings(settings); respond(result, protectionSettings()) }
+                }
                 "getDeviceInfo" -> respond(result, deviceInfo())
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getFirewallStatus" -> respond(result, firewallStatus())
