@@ -218,8 +218,18 @@ class MainActivity : FlutterActivity() {
                         respond(result, mapOf("configured" to true, "endpoint" to AI_CHAT_ENDPOINT))
                     }
                 }
+                "saveAiProvider" -> {
+                    val provider = call.argument<String>("provider")?.trim()?.lowercase().orEmpty()
+                    if (provider !in setOf("gemini", "huggingface")) {
+                        fail(result, "INVALID_AI_PROVIDER", "Choisis Gemini ou Hugging Face.")
+                    } else {
+                        getSharedPreferences(AI_PREFS, MODE_PRIVATE).edit().putString(AI_PROVIDER_KEY, provider).apply()
+                        respond(result, mapOf("saved" to true, "provider" to provider))
+                    }
+                }
                 "getAiApiStatus" -> respond(result, mapOf(
                     "configured" to (readAiApiToken() != null),
+                    "provider" to (getSharedPreferences(AI_PREFS, MODE_PRIVATE).getString(AI_PROVIDER_KEY, "huggingface") ?: "huggingface"),
                     "endpoint" to AI_CHAT_ENDPOINT,
                     "healthEndpoint" to AI_HEALTH_ENDPOINT
                 ))
@@ -503,6 +513,7 @@ class MainActivity : FlutterActivity() {
         const val AI_HEALTH_ENDPOINT = "https://ikar-cloudflare-worker-v4gl.vercel.app/api/health"
         const val AI_PREFS = "ikar_ai_connection"
         const val AI_TOKEN_KEY = "encrypted_api_token"
+        const val AI_PROVIDER_KEY = "selected_provider"
         const val AI_KEY_ALIAS = "ikar_ai_api_token_v1"
     }
 
@@ -550,7 +561,9 @@ class MainActivity : FlutterActivity() {
     ): Map<String, Any> {
         val token = readAiApiToken()
             ?: return mapOf("answer" to OfflineChatEngine.answer(question, emptyList()), "mode" to "offline-native")
-        val payload = JSONObject().put("message", question).put("history", JSONArray().apply {
+        val selectedProvider = getSharedPreferences(AI_PREFS, MODE_PRIVATE)
+            .getString(AI_PROVIDER_KEY, "huggingface") ?: "huggingface"
+        val payload = JSONObject().put("message", question).put("provider", selectedProvider).put("history", JSONArray().apply {
             history.takeLast(10).forEach { item ->
                 val role = item["role"]?.toString()
                 val content = item["content"]?.toString()
