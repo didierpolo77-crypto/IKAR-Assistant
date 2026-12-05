@@ -67,6 +67,7 @@ class MainActivity : FlutterActivity() {
     private val backupFileRequestCode = 7403
     private val restoreFolderRequestCode = 7404
     private val firewallConsentRequestCode = 7405
+    private val notificationPermissionRequestCode = 7406
     private val io = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingActionResult: MethodChannel.Result? = null
@@ -389,6 +390,19 @@ class MainActivity : FlutterActivity() {
                 "openNotificationAccessSettings" -> {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     respond(result, mapOf("opened" to true))
+                }
+                "requestPostNotificationsPermission" -> {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(
+                            arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                            notificationPermissionRequestCode
+                        )
+                        respond(result, mapOf("requested" to true, "granted" to false))
+                    } else {
+                        respond(result, mapOf("requested" to false, "granted" to true))
+                    }
                 }
                 "openUsageAccessSettings" -> {
                     startActivity(AppNetworkUsageMonitor.usageSettingsIntent())
