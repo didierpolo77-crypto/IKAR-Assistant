@@ -124,8 +124,14 @@ Java_com_ikar_assistant_security_NativeYaraEngine_nativeValidateRules(
     size_t count = 0;
     const int result = compile_rule_directory(directory, &rules, &count);
     if (rules != nullptr) yr_rules_destroy(rules);
-    if (result != ERROR_SUCCESS) return env->NewStringUTF("ERROR:YARA_RULE_DATABASE_INVALID");
-    const std::string message = "OK:" + std::to_string(count);
+    if (result != ERROR_SUCCESS || rules == nullptr) return env->NewStringUTF("ERROR:YARA_RULE_DATABASE_INVALID");
+    size_t signature_count = 0;
+    YR_RULE* rule = nullptr;
+    yr_rules_foreach(rules, rule) {
+        ++signature_count;
+    }
+    yr_rules_destroy(rules);
+    const std::string message = "OK:" + std::to_string(count) + ":" + std::to_string(signature_count);
     return env->NewStringUTF(message.c_str());
 }
 
