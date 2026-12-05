@@ -173,6 +173,11 @@ class MainActivity : FlutterActivity() {
                 }
                 "getDeviceInfo" -> respond(result, deviceInfo())
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
+                "getYaraDatabaseStatus" -> respond(result, YaraForgeRulesStatus.diagnostic(this))
+                "updateYaraDatabaseNow" -> {
+                    YaraForgeRulesScheduler.updateNow(this)
+                    respond(result, mapOf("scheduled" to true, "message" to "Mise à jour YARA Forge Full mise en file d'attente."))
+                }
                 "getFirewallStatus" -> respond(result, firewallStatus())
                 "scanInstalledAppsNow" -> {
                     InstalledAppScanScheduler.scanAllNow(this)
