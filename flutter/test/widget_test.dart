@@ -113,13 +113,13 @@ void main() {
       220,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Autoriser l’accès étendu au stockage'), findsOneWidget);
+    expect(find.text('Vérifier les restrictions batterie Android'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Configurer la lecture des notifications'),
       180,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Configurer les notifications'), findsOneWidget);
+    expect(find.text('Configurer la lecture des notifications'), findsOneWidget);
   });
 
   testWidgets('antivirus screen exposes the manual file scan action', (tester) async {
