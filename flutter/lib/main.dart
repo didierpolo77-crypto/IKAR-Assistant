@@ -1192,7 +1192,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
     if (needsConfirmation) {
       confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
         title: const Text('Confirmer l’action IKAR'),
-        content: Text(actionId == 'open_app' ? 'Gemini propose d’ouvrir ' + (params['app_name']?.toString() ?? 'cette application') + '. Autorises-tu cette ouverture ?' : 'Autorises-tu cette action ?'),
+        content: Text(actionId == 'open_app' ? 'Gemini propose d’ouvrir ${params['app_name']?.toString() ?? 'cette application'}. Autorises-tu cette ouverture ?' : 'Autorises-tu cette action ?'),
         actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Confirmer'))],
       )) ?? false;
       if (!confirmed || !mounted) return;
@@ -1200,11 +1200,11 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
     try {
       final result = await callNative('executeAgentAction', {'actionId': actionId, 'parameters': params, 'confirmed': confirmed});
       if (!mounted) return;
-      final message = actionId == 'device_status' ? 'Diagnostic de l’appareil récupéré.' : actionId == 'protection_status' ? 'État des protections récupéré.' : 'Application ouverte : ' + (result['appName']?.toString() ?? params['app_name']?.toString() ?? 'OK');
+      final message = actionId == 'device_status' ? 'Diagnostic de l’appareil récupéré.' : actionId == 'protection_status' ? 'État des protections récupéré.' : 'Application ouverte : ${result['appName']?.toString() ?? params['app_name']?.toString() ?? 'OK'}';
       setState(() => _messages.add({'role': 'assistant', 'text': message}));
     } catch (error) {
       if (!mounted) return;
-      setState(() => _messages.add({'role': 'assistant', 'text': 'Action non exécutée : ' + error.toString().replaceFirst('Exception: ', '')}));
+      setState(() => _messages.add({'role': 'assistant', 'text': 'Action non exécutée : ${error.toString().replaceFirst('Exception: ', '')}'}));
     }
   }
 
@@ -1354,7 +1354,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
                           final action = Map<String, dynamic>.from(message['agentAction'] as Map);
                           final id = action['id']?.toString() ?? '';
                           final params = action['parameters'] is Map ? Map<String, dynamic>.from(action['parameters'] as Map) : <String, dynamic>{};
-                          final label = id == 'device_status' ? 'Consulter l’état de l’appareil' : id == 'protection_status' ? 'Consulter les protections' : 'Ouvrir ' + (params['app_name']?.toString() ?? 'application');
+                          final label = id == 'device_status' ? 'Consulter l’état de l’appareil' : id == 'protection_status' ? 'Consulter les protections' : 'Ouvrir ${params['app_name']?.toString() ?? 'application'}';
                           return OutlinedButton.icon(onPressed: _busy ? null : () => _executeAgentAction(action), icon: const Icon(Icons.play_arrow), label: Text(label));
                         }),
                       ],
