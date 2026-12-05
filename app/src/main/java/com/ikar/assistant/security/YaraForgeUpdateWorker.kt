@@ -45,6 +45,7 @@ object YaraForgeRulesStatus {
         val archiveBytes = prefs.getLong("archive_bytes", 0L)
         val expandedBytes = prefs.getLong("expanded_bytes", 0L)
         val digest = prefs.getString("sha256", "").orEmpty()
+        val signatureCount = prefs.getLong("signature_count", 0L)
         val installed = version.isNotBlank() && actualRuleFiles > 0 && engineAvailable
         return mapOf(
             "installed" to installed,
@@ -53,6 +54,7 @@ object YaraForgeRulesStatus {
             "engineAvailable" to engineAvailable,
             "ruleFilesOnDisk" to actualRuleFiles,
             "validatedRuleFiles" to ruleFileCount(context),
+            "signatureCount" to signatureCount,
             "updatedAt" to updatedAt,
             "archiveBytes" to archiveBytes,
             "expandedBytes" to expandedBytes,
@@ -176,15 +178,20 @@ class YaraForgeUpdateWorker(
                 return fail("Impossible d'activer la nouvelle base ; l'ancienne base est conservée.")
             }
 
-            val validatedFiles = validation.removePrefix("OK:").toIntOrNull() ?: extracted
+            val validationParts = validation.removePrefix("OK:").split(':')
+            val validatedFiles = validationParts.getOrNull(0)?.toIntOrNull() ?: extracted
+            val signatureCount = validationParts.getOrNull(1)?.toLongOrNull()
+                ?: return fail("libyara n'a pas fourni le nombre réel de signatures compilées.")
+            if (signatureCount <= 0L) return fail("La base validée ne contient aucune règle YARA compilée.")
             prefs.edit()
                 .putString("version", tag)
                 .putInt("rule_files", validatedFiles)
+                .putLong("signature_count", signatureCount)
                 .putLong("updated_at", System.currentTimeMillis())
                 .putString("sha256", actualDigest)
                 .putLong("archive_bytes", downloaded.first)
                 .putLong("expanded_bytes", expandedBytes)
-                .putString("status", "Base YARA Forge $tag installée et validée par libyara : $validatedFiles fichiers de règles, " + (expandedBytes / (1024L * 1024L)) + " Mio décompressés.")
+                .putString("status", "Base YARA Forge $tag validée par libyara : $validatedFiles fichiers contenant $signatureCount signatures compilées, " + (expandedBytes / (1024L * 1024L)) + " Mio décompressés.")
                 .apply()
             Result.success()
         } catch (error: java.io.IOException) {
