@@ -780,7 +780,8 @@ class DiagnosticPage extends StatelessWidget {
     final firewall = await callNative('getFirewallStatus');
     final downloads = await callNative('getDownloadMonitoringStatus');
     final storage = await callNative('getStorageAccessStatus');
-    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage};
+    final threatIntel = await callNative('getThreatIntelStatus');
+    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'threatIntel': threatIntel};
   }
 
   @override
@@ -802,6 +803,7 @@ class DiagnosticPage extends StatelessWidget {
         final firewall = d['firewall'] as Map<String, dynamic>;
         final downloads = d['downloads'] as Map<String, dynamic>;
         final storage = d['storage'] as Map<String, dynamic>;
+        final threatIntel = d['threatIntel'] as Map<String, dynamic>;
         return ListView(padding: const EdgeInsets.all(20), children: [
           const Text('APPAREIL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Android API', '${device['androidSdk']}'),
@@ -817,6 +819,7 @@ class DiagnosticPage extends StatelessWidget {
           _row('Version installée', (yara['version'] as String?)?.isNotEmpty == true ? '${yara['version']}' : 'Aucune'),
           _row('Fichiers présents sur disque', '${yara['ruleFilesOnDisk']}'),
           _row('Fichiers validés par libyara', '${yara['validatedRuleFiles']}'),
+          _row('Signatures YARA compilées', '${yara['signatureCount'] ?? 0}'),
           _row('Taille décompressée', '${((yara['expandedBytes'] as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} Mio'),
           _row('Empreinte SHA-256', (yara['sha256'] as String?)?.isNotEmpty == true ? '${(yara['sha256'] as String).substring(0, 16)}…' : 'Non disponible'),
           Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${yara['status'] ?? 'État de la base indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
@@ -824,6 +827,27 @@ class DiagnosticPage extends StatelessWidget {
             await native.invokeMethod('updateYaraDatabaseNow');
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mise à jour YARA Forge Full programmée. Actualise le diagnostic après son exécution.')));
           }, icon: const Icon(Icons.sync), label: const Text('Actualiser la base YARA Forge')),
+          const SizedBox(height: 16),
+          const Text('BASE LOCALE MALWAREBAZAAR', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('Empreintes SHA-256 locales', '${threatIntel['malwareBazaarCount'] ?? 0}'),
+          _row('Clé API', threatIntel['malwareBazaarKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['malwareBazaarStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
+          FilledButton.icon(onPressed: () => _configureKey(context, 'saveMalwareBazaarAuthKey', 'Clé API MalwareBazaar'), icon: const Icon(Icons.key), label: const Text('Configurer la clé MalwareBazaar')),
+          FilledButton.icon(onPressed: () async {
+            await native.invokeMethod('updateMalwareBazaarNow');
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation MalwareBazaar programmée.')));
+          }, icon: const Icon(Icons.sync), label: const Text('Synchroniser MalwareBazaar')),
+          const SizedBox(height: 16),
+          const Text('BASE URLHAUS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('URLs malveillantes locales', '${threatIntel['urlhausUrlCount'] ?? 0}'),
+          _row('Empreintes de payload SHA-256', '${threatIntel['urlhausHashCount'] ?? 0}'),
+          _row('Clé API', threatIntel['urlhausKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['urlhausStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
+          FilledButton.icon(onPressed: () => _configureKey(context, 'saveUrlhausAuthKey', 'Clé API URLhaus'), icon: const Icon(Icons.key), label: const Text('Configurer la clé URLhaus')),
+          FilledButton.icon(onPressed: () async {
+            await native.invokeMethod('updateUrlhausNow');
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation URLhaus programmée.')));
+          }, icon: const Icon(Icons.sync), label: const Text('Synchroniser URLhaus')),
           _row('Notifications', security['notificationListenerEnabled'] == true ? 'Autorisées' : 'Non autorisées'),
           _row('Statistiques d’utilisation', security['usageAccessGranted'] == true ? 'Autorisées' : 'Non autorisées'),
           _row('Accès étendu au stockage', storage['allFilesAccessGranted'] == true ? 'Autorisé' : 'Non autorisé'),
@@ -839,6 +863,35 @@ class DiagnosticPage extends StatelessWidget {
       },
     ),
   );
+
+  Future<void> _configureKey(BuildContext context, String method, String title) async {
+    final controller = TextEditingController();
+    final key = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(labelText: 'Auth-Key'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (key == null || key.isEmpty) return;
+    try {
+      await callNative(method, {'key': key});
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title enregistrée de façon chiffrée.')));
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Enregistrement impossible : $error')));
+    }
+  }
 
   Widget _row(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
