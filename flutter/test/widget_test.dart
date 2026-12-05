@@ -39,6 +39,14 @@ void main() {
             'supportedAbis': ['armeabi-v7a'], 'versionCode': 70,
             'packageName': 'com.ikar.assistant',
           }};
+        case 'getYaraDatabaseStatus':
+          return {'ok': true, 'data': {
+            'installed': true, 'version': 'test-release',
+            'status': 'Base de test', 'engineAvailable': true,
+            'ruleFilesOnDisk': 12, 'validatedRuleFiles': 12,
+            'updatedAt': 0, 'archiveBytes': 1024,
+            'expandedBytes': 4096, 'sha256': 'a' * 64,
+          }};
         case 'getSecurityCapabilities':
           return {'ok': true, 'data': {
             'yaraNativeAvailable': true, 'yaraRuleFiles': 1,
