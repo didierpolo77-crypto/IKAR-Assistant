@@ -118,6 +118,10 @@ object FileScanner {
             if (knownPayloadIndicator) {
                 indicators += "Empreinte SHA-256 présente dans le flux URLhaus de payloads collectés : indicateur à examiner, pas preuve suffisante d'infection."
             }
+            val threatFoxHashIndicator = ThreatFoxStore.isKnownSha256(context, hash, minConfidence = 70)
+            if (threatFoxHashIndicator) {
+                indicators += "Empreinte SHA-256 présente dans ThreatFox avec confiance d'au moins 70/100 : correspondance à examiner, pas preuve suffisante d'infection."
+            }
             val apkByName = name.endsWith(".apk", ignoreCase = true)
             val header = ByteArray(4)
             temp.inputStream().use { it.read(header) }
@@ -248,6 +252,7 @@ object FileScanner {
                     else -> "Moteur Kotlin YARA-compatible (sous-ensemble, lecture en flux) exécuté (${yaraMatches.size} règle(s)); seules les règles intégrées sont analysées : YARA Forge nécessite libyara natif. Libyara indisponible : ${nativeYara.error ?: "raison inconnue"}"
                 })
                 add("URLhaus SHA-256 (${if (ThreatIntelStore.hashCount(context) > 0) "base présente" else "base absente"})")
+                add("ThreatFox IOC (${ThreatFoxStore.activeCount(context)} indicateurs non expirés)")
                 add("ClamAV : ${clamAvStatus.detail}")
                 add("Base YARA Forge : ${YaraForgeRulesStatus.status(context)}")
             }
