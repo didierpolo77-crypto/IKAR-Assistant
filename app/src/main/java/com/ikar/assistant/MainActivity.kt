@@ -220,8 +220,27 @@ class MainActivity : FlutterActivity() {
                 }
                 "getAiApiStatus" -> respond(result, mapOf(
                     "configured" to (readAiApiToken() != null),
-                    "endpoint" to AI_CHAT_ENDPOINT
+                    "endpoint" to AI_CHAT_ENDPOINT,
+                    "healthEndpoint" to AI_HEALTH_ENDPOINT
                 ))
+                "testAiConnection" -> io.execute {
+                    val test = runCatching {
+                        check(readAiApiToken() != null) { "Enregistre d'abord le jeton d'accès IKAR." }
+                        val response = requestOnlineAssistant("Réponds uniquement par OK.", emptyList())
+                        check(response["mode"] == "online") { "Le modèle distant n'a pas confirmé la connexion." }
+                        response
+                    }
+                    mainHandler.post {
+                        test.onSuccess { response ->
+                            respond(result, mapOf(
+                                "connected" to true,
+                                "model" to (response["model"] ?: "Modèle distant")
+                            ))
+                        }.onFailure { error ->
+                            fail(result, "AI_CONNECTION_FAILED", error.localizedMessage ?: "Connexion au modèle IA impossible.")
+                        }
+                    }
+                }
                 "getProtectionSettings" -> respond(result, protectionSettings())
                 "saveProtectionSettings" -> {
                     val settings = call.argument<Map<String, Any?>>("settings")
@@ -480,7 +499,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private companion object {
-        const val AI_CHAT_ENDPOINT = "https://ikar-cloudflare-worker-v4gl.vercel.app/v1/chat"
+        const val AI_CHAT_ENDPOINT = "https://ikar-cloudflare-worker-v4gl.vercel.app/api/v1/chat"
+        const val AI_HEALTH_ENDPOINT = "https://ikar-cloudflare-worker-v4gl.vercel.app/api/health"
         const val AI_PREFS = "ikar_ai_connection"
         const val AI_TOKEN_KEY = "encrypted_api_token"
         const val AI_KEY_ALIAS = "ikar_ai_api_token_v1"
