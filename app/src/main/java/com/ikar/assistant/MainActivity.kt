@@ -236,10 +236,13 @@ class MainActivity : FlutterActivity() {
                 ))
                 "testAiConnection" -> io.execute {
                     val test = runCatching {
-                        check(readAiApiToken() != null) { "Enregistre d'abord le jeton d'accès IKAR." }
+                        check(readAiApiToken() != null) { "Jeton IKAR absent ou illisible dans Android Keystore. Réenregistre le jeton d'accès IKAR." }
+                        val provider = getSharedPreferences(AI_PREFS, MODE_PRIVATE)
+                            .getString(AI_PROVIDER_KEY, "huggingface") ?: "huggingface"
+                        val health = checkAiProviderHealth(provider)
                         val response = requestOnlineAssistant("Réponds uniquement par OK.", emptyList())
-                        check(response["mode"] == "online") { "Le modèle distant n'a pas confirmé la connexion." }
-                        response
+                        check(response["mode"] == "online") { "Vercel est accessible (${health["status"]}), mais le fournisseur $provider n'a pas répondu en ligne." }
+                        response + mapOf("provider" to provider, "serverModel" to (health["model"] ?: "inconnu"))
                     }
                     mainHandler.post {
                         test.onSuccess { response ->
@@ -433,6 +436,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "getDownloadMonitoringStatus" -> respond(result, downloadMonitoringStatus())
                 "getStorageAccessStatus" -> respond(result, storageAccessStatus())
+                "diagnoseStorageAccess" -> io.execute {
+                    val report = diagnoseStorageAccess()
+                    mainHandler.post { respond(result, report) }
+                }
                 "requestAllFilesAccess" -> respond(result, requestAllFilesAccess())
                 "chooseDownloadFolder" -> {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -593,6 +600,35 @@ class MainActivity : FlutterActivity() {
         }.getOrNull()
     }
 
+    private fun checkAiProviderHealth(provider: String): Map<String, Any> {
+        val connection = (URL(AI_HEALTH_ENDPOINT).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 10000
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) throw IllegalStateException("Vercel /api/health : HTTP $status. ${body.take(350)}")
+            val json = JSONObject(body)
+            val providerInfo = json.optJSONObject("providers")?.optJSONObject(provider)
+                ?: throw IllegalStateException("Vercel répond, mais le fournisseur '$provider' est absent de /api/health.")
+            if (!providerInfo.optBoolean("configured", false)) {
+                throw IllegalStateException("Vercel répond, mais la clé serveur du fournisseur '$provider' n'est pas configurée.")
+            }
+            return mapOf("status" to json.optString("status", "online"),
+                "model" to providerInfo.optString("model", "modèle non déclaré"))
+        } catch (error: java.net.SocketTimeoutException) {
+            throw IllegalStateException("Délai dépassé pendant la vérification de Vercel (/api/health).")
+        } catch (error: java.net.UnknownHostException) {
+            throw IllegalStateException("Nom de domaine Vercel introuvable. Vérifie Internet ou le domaine configuré.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun requestOnlineAssistant(
         question: String,
         history: List<Map<String, Any?>>
@@ -631,7 +667,7 @@ class MainActivity : FlutterActivity() {
                 val message = response?.optString("message").orEmpty().ifBlank {
                     response?.optString("error").orEmpty().ifBlank { "Erreur HTTP $status" }
                 }
-                throw IllegalStateException(message)
+                throw IllegalStateException("API IKAR HTTP $status : ${message.take(450)}")
             }
             val reply = response?.optString("reply").orEmpty().trim()
             if (reply.isBlank()) throw IllegalStateException("Le serveur IA a renvoyé une réponse vide.")
@@ -785,18 +821,27 @@ class MainActivity : FlutterActivity() {
         when (requestCode) {
             downloadFolderRequestCode -> {
                 if (resultCode != RESULT_OK) return
-                val treeUri = data?.data ?: return
-                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                try {
-                    contentResolver.takePersistableUriPermission(treeUri, flags)
+                val treeUri = data?.data ?: run {
                     getSharedPreferences("ikar_security_center", MODE_PRIVATE).edit()
-                        .putString("monitored_folder_uri", treeUri.toString())
-                        .putBoolean("folder_monitoring_enabled", true).apply()
+                        .putBoolean("folder_monitoring_enabled", false)
+                        .putString("last_storage_error", "Le sélecteur Android n'a retourné aucun dossier.")
+                        .apply()
+                    return
+                }
+                val readFlag = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                val prefs = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
+                try {
+                    if (readFlag == 0) throw SecurityException("Android n'a pas accordé le droit de lecture du dossier.")
+                    contentResolver.takePersistableUriPermission(treeUri, readFlag)
+                    val readable = contentResolver.query(treeUri, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
+                    if (!readable) throw SecurityException("Le dossier a été autorisé, mais Android refuse sa lecture.")
+                    prefs.edit().putString("monitored_folder_uri", treeUri.toString())
+                        .putBoolean("folder_monitoring_enabled", true).remove("last_storage_error").apply()
                     FolderAuditScheduler.enable(this)
                     FolderAuditScheduler.runNow(this)
-                } catch (_: SecurityException) {
-                    getSharedPreferences("ikar_security_center", MODE_PRIVATE).edit()
-                        .putBoolean("folder_monitoring_enabled", false).apply()
+                } catch (error: Exception) {
+                    prefs.edit().putBoolean("folder_monitoring_enabled", false)
+                        .putString("last_storage_error", "${error.javaClass.simpleName}: ${error.localizedMessage ?: "Autorisation SAF impossible"}".take(400)).apply()
                 }
             }
             scanFileRequestCode -> {
@@ -904,11 +949,41 @@ class MainActivity : FlutterActivity() {
             "lastAttemptAt" to background.getLong("last_attempt_at", 0L),
             "lastCompletedAt" to background.getLong("last_completed_at", 0L),
             "lastStatus" to (background.getString("last_status", "Aucune analyse en arrière-plan enregistrée.") ?: ""),
+            "lastError" to (prefs.getString("last_storage_error", background.getString("last_error", "")) ?: ""),
             "lastScannedCount" to background.getInt("last_scanned_count", 0),
             "lastFlaggedCount" to background.getInt("last_flagged_count", 0),
             "lastUnscannedCount" to background.getInt("last_unscanned_count", 0),
             "lastBehaviorChanges" to background.getInt("last_behavior_changes", 0)
         )
+    }
+
+    private fun diagnoseStorageAccess(): Map<String, Any> {
+        val allFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+        val rawUri = getSharedPreferences("ikar_security_center", MODE_PRIVATE).getString("monitored_folder_uri", null)
+        return try {
+            val root = if (allFiles) {
+                androidx.documentfile.provider.DocumentFile.fromFile(Environment.getExternalStorageDirectory())
+            } else if (!rawUri.isNullOrBlank()) {
+                androidx.documentfile.provider.DocumentFile.fromTreeUri(this, Uri.parse(rawUri))
+            } else null
+            if (root == null) {
+                mapOf("readable" to false, "scope" to "aucun", "childrenFound" to 0, "sampleReadable" to false,
+                    "detail" to "Aucun accès étendu ni dossier SAF enregistré.")
+            } else {
+                val children = root.listFiles()
+                val sample = children.firstOrNull { it.isFile }
+                val sampleReadable = sample?.uri?.let { uri ->
+                    runCatching { contentResolver.openInputStream(uri)?.use { it.read() >= -1 } ?: false }.getOrDefault(false)
+                } ?: false
+                mapOf("readable" to true, "scope" to if (allFiles) "stockage partagé" else "dossier SAF choisi",
+                    "childrenFound" to children.size, "sampleReadable" to sampleReadable,
+                    "detail" to if (sample == null) "Dossier listable, aucun fichier pour tester la lecture." else if (sampleReadable) "Lecture d'un fichier de contrôle réussie." else "Dossier listable, lecture du fichier de contrôle échouée.")
+            }
+        } catch (error: Exception) {
+            mapOf("readable" to false, "scope" to if (allFiles) "stockage partagé" else "dossier SAF choisi",
+                "childrenFound" to 0, "sampleReadable" to false,
+                "detail" to "${error.javaClass.simpleName}: ${error.localizedMessage ?: "Accès refusé"}".take(400))
+        }
     }
 
     private fun storageAccessStatus(): Map<String, Any> {
