@@ -89,7 +89,17 @@ void main() {
     expect(find.text('armeabi-v7a'), findsOneWidget);
     expect(find.text('YARA natif'), findsOneWidget);
     expect(find.text('Disponible'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Autoriser l’accès étendu au stockage'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Autoriser l’accès étendu au stockage'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Configurer les notifications'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Configurer les notifications'), findsOneWidget);
   });
 
