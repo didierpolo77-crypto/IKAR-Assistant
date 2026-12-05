@@ -170,6 +170,8 @@ class _ModulePageState extends State<ModulePage> {
   List<Map<String, dynamic>> backups = [];
   List<Map<String, dynamic>> firewallRules = [];
   Map<String, dynamic>? installedAppScanStatus;
+  Map<String, dynamic>? notificationStatus;
+  Map<String, dynamic>? downloadStatus;
 
   @override
   void initState() {
@@ -177,6 +179,8 @@ class _ModulePageState extends State<ModulePage> {
     if (widget.module.title == 'Quarantaine') _loadBackups();
     if (widget.module.title == 'Pare-feu') _loadFirewall();
     if (widget.module.title == 'Antivirus local') _loadInstalledAppScanStatus();
+    if (widget.module.title == 'Notifications') _loadNotificationStatus();
+    if (widget.module.title == 'Téléchargements') _loadDownloadStatus();
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -184,6 +188,24 @@ class _ModulePageState extends State<ModulePage> {
     try { await action(); }
     catch (error) { if (mounted) setState(() => message = error.toString().replaceFirst('Exception: ', '')); }
     finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<void> _loadNotificationStatus() async {
+    try {
+      final result = await callNative('getNotificationMonitorStatus');
+      if (mounted) setState(() => notificationStatus = result);
+    } catch (error) {
+      if (mounted) setState(() => message = error.toString());
+    }
+  }
+
+  Future<void> _loadDownloadStatus() async {
+    try {
+      final result = await callNative('getDownloadMonitoringStatus');
+      if (mounted) setState(() => downloadStatus = result);
+    } catch (error) {
+      if (mounted) setState(() => message = error.toString());
+    }
   }
 
   Future<void> _loadInstalledAppScanStatus() async {
@@ -457,11 +479,16 @@ class _ModulePageState extends State<ModulePage> {
           ],
         ] else if (title == 'Téléchargements') ...[
           _notice('Choisis le dossier Téléchargements dans le sélecteur Android. IKAR analysera les fichiers autorisés en arrière-plan, après leur téléchargement. Ce n’est pas un blocage avant téléchargement.'),
+          _detail('Accès persistant au dossier', downloadStatus?['folderAuthorized'] == true ? 'Autorisé' : 'Non autorisé'),
+          _detail('Surveillance programmée', downloadStatus?['enabled'] == true ? 'Activée' : 'En attente du choix du dossier'),
+          _detail('Mode', 'SAF Android — accès limité au dossier choisi'),
           const SizedBox(height: 18),
-          _action('Autoriser le dossier Téléchargements', Icons.folder_open, () => _run(() async {
+          _action('Choisir / renouveler le dossier Téléchargements', Icons.folder_open, () => _run(() async {
             await native.invokeMethod('chooseDownloadFolder');
-            if (mounted) setState(() => message = 'Sélectionne le dossier Téléchargements. La planification démarre après autorisation.');
+            if (mounted) setState(() => message = 'Sélectionne le dossier Téléchargements dans la fenêtre Android.');
+            await _loadDownloadStatus();
           })),
+          _action('Actualiser l’état du stockage', Icons.refresh, _loadDownloadStatus),
         ] else if (title == 'Quarantaine') ...[
           _notice('Le coffre conserve des copies chiffrées AES-GCM dans l’espace privé IKAR. Il ne supprime pas automatiquement le fichier original. La restauration crée un nouveau fichier.'),
           const SizedBox(height: 14),
@@ -620,10 +647,33 @@ class _ModulePageState extends State<ModulePage> {
             await callNative('openSafeBrowser');
           })),
         ] else if (title == 'Notifications') ...[
-          _notice('L’accès aux notifications doit être activé manuellement dans les paramètres Android.'),
-          _action('Ouvrir les paramètres de notifications', Icons.notifications_active, () => _run(() async {
+          _notice('Après activation de l’accès spécial Android, IKAR observe les notifications des applications et conserve uniquement les métadonnées locales. Le texte et les codes de vérification ne sont jamais enregistrés.'),
+          _detail('Autorisation Android', notificationStatus?['accessEnabled'] == true ? 'Accordée' : 'À activer'),
+          _detail('Service connecté', notificationStatus?['listenerConnected'] == true ? 'Connecté' : 'En attente / déconnecté'),
+          _detail('Notifications reçues ou mises à jour', '${notificationStatus?['notificationsSeen'] ?? 0}'),
+          _detail('Notifications retirées', '${notificationStatus?['notificationsRemoved'] ?? 0}'),
+          _detail('Événements sensibles repérés', '${notificationStatus?['sensitiveCount'] ?? 0}'),
+          _action('Autoriser / vérifier l’accès aux notifications', Icons.notifications_active, () => _run(() async {
             await callNative('openNotificationAccessSettings');
           })),
+          _action('Actualiser les événements', Icons.refresh, _loadNotificationStatus),
+          _action('Effacer l’historique local', Icons.delete_outline, () => _run(() async {
+            await callNative('clearNotificationMonitorHistory');
+            await _loadNotificationStatus();
+            if (mounted) setState(() => message = 'Historique local des notifications effacé.');
+          })),
+          const SizedBox(height: 8),
+          const Text('DERNIERS ÉVÉNEMENTS (150 maximum)', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          ...(notificationStatus?['history'] as List? ?? const []).take(30).map((raw) {
+            final item = Map<String, dynamic>.from(raw as Map);
+            final time = DateTime.fromMillisecondsSinceEpoch((item['timestamp'] as num?)?.toInt() ?? 0).toLocal();
+            return Card(color: panel, child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.notifications_outlined, color: green),
+              title: Text('${item['appLabel'] ?? item['packageName'] ?? 'Application'}'),
+              subtitle: Text('${item['eventType'] == 'removed' ? 'Notification retirée' : 'Notification reçue'} · ${item['classification'] ?? ''} · $time'),
+            ));
+          }),
         ] else ...[
           _notice('Ce module n’est pas encore connecté à un service opérationnel dans cette version. Il ne sera pas présenté comme actif.'),
         ],
@@ -754,6 +804,7 @@ class _SecurityHistoryPageState extends State<SecurityHistoryPage> {
                 'quarantine' => Icons.lock_outline,
                 'recovery' => Icons.backup_outlined,
                 'scan_summary' => Icons.fact_check_outlined,
+                'notification' => Icons.notifications_outlined,
                 _ => Icons.info_outline,
               };
               final timestamp = (item['timestamp'] as num?)?.toInt() ?? 0;
