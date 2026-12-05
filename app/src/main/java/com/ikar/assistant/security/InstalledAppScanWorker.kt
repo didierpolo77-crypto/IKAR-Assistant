@@ -327,14 +327,23 @@ class InstalledAppScanWorker(
 
     private fun notifySummary(summary: InstalledAppScanSummary, targetPackage: String?) {
         val prefs = applicationContext.getSharedPreferences("ikar_protection_settings", Context.MODE_PRIVATE)
-        // Static APK findings are review signals, not proof of infection. They use the "high" alert preference.
-        val categoryEnabled = if (summary.hasDetections) prefs.getBoolean("notifyHigh", true)
-            else prefs.getBoolean("notifyModerate", true)
-        if (!categoryEnabled) return
+        val classified = AntivirusAlertPolicy.classify(summary)
+        val visible = classified.filter { alert ->
+            val key = when (alert.severity) {
+                AntivirusAlertSeverity.CRITICAL -> "notifyCritical"
+                AntivirusAlertSeverity.HIGH -> "notifyHigh"
+                AntivirusAlertSeverity.MODERATE -> "notifyModerate"
+                AntivirusAlertSeverity.INFO -> "notifyInfo"
+            }
+            val defaultEnabled = alert.severity != AntivirusAlertSeverity.INFO
+            prefs.getBoolean(key, defaultEnabled)
+        }
+        if (visible.isEmpty()) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
 
+        val highest = visible.minBy { it.severity.ordinal }.severity
         val sound = prefs.getBoolean("sound", true)
         val vibration = prefs.getBoolean("vibration", true)
         val channelId = "${CHANNEL}_s${if (sound) 1 else 0}_v${if (vibration) 1 else 0}"
@@ -348,15 +357,18 @@ class InstalledAppScanWorker(
             }
             manager.createNotificationChannel(channel)
         }
-        val title = if (summary.hasDetections) "IKAR — activité à examiner" else "IKAR — analyse incomplète"
+        val title = when (highest) {
+            AntivirusAlertSeverity.CRITICAL -> "IKAR — correspondance critique détectée"
+            AntivirusAlertSeverity.HIGH -> "IKAR — signal de menace élevé"
+            AntivirusAlertSeverity.MODERATE -> "IKAR — activité suspecte à examiner"
+            AntivirusAlertSeverity.INFO -> "IKAR — analyse incomplète"
+        }
         val message = buildString {
             append("${summary.scannedPackages} applications et ${summary.scannedApkFiles} APK examinés.")
-            if (summary.detections.isNotEmpty()) append(" ${summary.detections.size} signalement(s) à vérifier.")
-            if (summary.unscanned.isNotEmpty()) append(" ${summary.unscanned.size} élément(s) non analysé(s).")
-            if (summary.partial.isNotEmpty()) append(" ${summary.partial.size} APK avec couverture partielle.")
+            append(" ${visible.size} alerte(s) correspondant aux niveaux activés.")
             if (targetPackage != null) append(" Paquet : $targetPackage.")
         }
-        val details = (summary.detections + summary.unscanned + summary.partial).take(8).joinToString("\n")
+        val details = visible.take(8).joinToString("\n") { "[${it.severity.name}] ${it.message}" }
         val notification = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(title)
