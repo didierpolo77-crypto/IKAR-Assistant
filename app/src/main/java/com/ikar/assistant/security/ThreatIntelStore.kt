@@ -161,6 +161,36 @@ object ThreatIntelStore {
             .apply()
     }
 
+    /**
+     * Incrementally merge the recent URLhaus feed. The API returns a bounded recent
+     * window, not a complete snapshot: unseen rows must therefore not be deleted.
+     * Remove an existing URL only when URLhaus explicitly reports it as offline.
+     */
+    fun mergeActiveUrls(context: Context, onlineUrls: Set<String>, offlineUrls: Set<String>) {
+        val online = onlineUrls.asSequence().map { it.trim() }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .distinct().toSet()
+        val offline = offlineUrls.asSequence().map { it.trim() }
+            .filter { (it.startsWith("http://") || it.startsWith("https://")) && it !in online }
+            .distinct().toList()
+        val db = database(context)
+        db.beginTransaction()
+        try {
+            val now = System.currentTimeMillis()
+            online.forEach { putUrl(db, it, now) }
+            offline.forEach { url ->
+                db.delete("indicators", "kind = ? AND indicator = ?", arrayOf("url", url))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(UPDATED_AT, System.currentTimeMillis())
+            .putInt(COUNT, indicatorCount(context))
+            .apply()
+    }
+
     fun replaceKnownSha256(context: Context, hashes: Set<String>) {
         val normalized = hashes.asSequence().map { it.trim().lowercase() }
             .filter { it.matches(Regex("[a-f0-9]{64}")) }.distinct().toList()
