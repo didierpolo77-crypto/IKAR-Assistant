@@ -36,6 +36,8 @@ import com.ikar.assistant.security.MalwareBazaarSyncScheduler
 import com.ikar.assistant.security.MalwareBazaarIntelStore
 import com.ikar.assistant.security.ThreatIntelStore
 import com.ikar.assistant.security.ThreatIntelScheduler
+import com.ikar.assistant.security.ThreatFoxStore
+import com.ikar.assistant.security.ThreatFoxScheduler
 import com.ikar.assistant.security.NativeYaraEngine
 import com.ikar.assistant.security.RansomwareRecoveryVault
 import com.ikar.assistant.security.SecurityCenter
@@ -80,6 +82,8 @@ class MainActivity : FlutterActivity() {
         YaraForgeRulesScheduler.updateNow(this)
         MalwareBazaarSyncScheduler.enable(this)
         if (MalwareBazaarStore.hasAuthKey(this)) MalwareBazaarSyncScheduler.updateNow(this)
+        ThreatFoxScheduler.enable(this)
+        if (ThreatFoxStore.hasKey(this)) ThreatFoxScheduler.updateNow(this)
         if (SecurityCenter.isEmergency(this)) {
             window.setFlags(
                 android.view.WindowManager.LayoutParams.FLAG_SECURE,
@@ -189,7 +193,12 @@ class MainActivity : FlutterActivity() {
                             "urlhausHashCount" to ThreatIntelStore.hashCount(this),
                             "urlhausLastSync" to ThreatIntelStore.lastUpdatedAt(this),
                             "urlhausStatus" to ThreatIntelStore.updateStatus(this),
-                            "urlhausKeyConfigured" to ThreatIntelStore.hasAuthKey(this)
+                            "urlhausKeyConfigured" to ThreatIntelStore.hasAuthKey(this),
+                            "threatFoxCount" to ThreatFoxStore.count(this),
+                            "threatFoxActiveCount" to ThreatFoxStore.activeCount(this),
+                            "threatFoxLastSync" to ThreatFoxStore.lastSync(this),
+                            "threatFoxStatus" to ThreatFoxStore.status(this),
+                            "threatFoxKeyConfigured" to ThreatFoxStore.hasKey(this)
                         )
                         mainHandler.post { respond(result, payload) }
                     } catch (error: Exception) {
@@ -222,6 +231,20 @@ class MainActivity : FlutterActivity() {
                 "updateUrlhausNow" -> {
                     ThreatIntelScheduler.updateNow(this)
                     respond(result, mapOf("scheduled" to ThreatIntelStore.hasAuthKey(this), "message" to "Synchronisation URLhaus programmée si une clé est configurée."))
+                }
+                "saveThreatFoxAuthKey" -> {
+                    val key = call.argument<String>("key")?.trim().orEmpty()
+                    if (key.length < 16) fail(result, "INVALID_THREATFOX_KEY", "Auth-Key ThreatFox trop courte.")
+                    else {
+                        ThreatFoxStore.saveKey(this, key)
+                        ThreatFoxScheduler.enable(this)
+                        ThreatFoxScheduler.updateNow(this)
+                        respond(result, mapOf("saved" to true, "message" to "Clé ThreatFox chiffrée dans Android Keystore ; synchronisation programmée."))
+                    }
+                }
+                "updateThreatFoxNow" -> {
+                    ThreatFoxScheduler.updateNow(this)
+                    respond(result, mapOf("scheduled" to ThreatFoxStore.hasKey(this), "message" to "Synchronisation ThreatFox programmée si une clé est configurée."))
                 }
                 "updateYaraDatabaseNow" -> {
                     YaraForgeRulesScheduler.updateNow(this)
