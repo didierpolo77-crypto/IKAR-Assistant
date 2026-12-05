@@ -141,31 +141,11 @@ object ThreatIntelStore {
         }.getOrNull()
     }
 
+    /** Backward-compatible safe merge; bounded feeds must never erase unseen URL indicators. */
     fun replaceActiveUrls(context: Context, urls: Set<String>) {
-        val normalized = urls.asSequence().map { it.trim() }
-            .filter { it.startsWith("http://") || it.startsWith("https://") }
-            .distinct().toList()
-        val db = database(context)
-        db.beginTransaction()
-        try {
-            db.delete("indicators", "kind = ?", arrayOf("url"))
-            val now = System.currentTimeMillis()
-            normalized.forEach { putUrl(db, it, now) }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putLong(UPDATED_AT, System.currentTimeMillis())
-            .putInt(COUNT, normalized.size)
-            .apply()
+        mergeActiveUrls(context, urls, emptySet())
     }
 
-    /**
-     * Incrementally merge the recent URLhaus feed. The API returns a bounded recent
-     * window, not a complete snapshot: unseen rows must therefore not be deleted.
-     * Remove an existing URL only when URLhaus explicitly reports it as offline.
-     */
     fun mergeActiveUrls(context: Context, onlineUrls: Set<String>, offlineUrls: Set<String>) {
         val online = onlineUrls.asSequence().map { it.trim() }
             .filter { it.startsWith("http://") || it.startsWith("https://") }
