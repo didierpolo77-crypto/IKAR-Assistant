@@ -104,7 +104,6 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           echo "Native libraries packaged in APK:"
-          unzip -Z1 "$APK" | grep -E '(^|/)lib/armeabi-v7a/.*\\.so
- || true
+          unzip -Z1 "$APK" | grep -E '(^|/)lib/armeabi-v7a/.*\.so' || true
           unzip -Z1 "$APK" | grep -q 'lib/armeabi-v7a/libikar_yara.so'
           unzip -Z1 "$APK" | grep -q 'lib/armeabi-v7a/libhev-socks5-tunnel.so'
