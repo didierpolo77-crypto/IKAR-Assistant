@@ -437,6 +437,60 @@ class MainActivity : FlutterActivity() {
                     ThreatFoxScheduler.updateNow(this)
                     respond(result, mapOf("scheduled" to ThreatFoxStore.hasKey(this), "message" to "Synchronisation ThreatFox programmée si une clé est configurée."))
                 }
+                "saveAbuseChAuthKey" -> {
+                    val key = call.argument<String>("key")?.trim().orEmpty()
+                    if (key.length < 16) {
+                        fail(result, "INVALID_ABUSECH_KEY", "Clé abuse.ch trop courte (minimum 16 caractères).")
+                    } else {
+                        try {
+                            // abuse.ch issues one Auth-Key for its community APIs. Store it
+                            // separately in each encrypted module store for backwards compatibility.
+                            ThreatIntelStore.saveAuthKey(this, key)
+                            ThreatFoxStore.saveKey(this, key)
+                            MalwareBazaarStore.saveAuthKey(this, key)
+                            check(ThreatIntelStore.readAuthKey(this) == key &&
+                                ThreatFoxStore.readKey(this) == key &&
+                                MalwareBazaarStore.readAuthKey(this) == key) {
+                                "La clé commune a été enregistrée mais sa vérification chiffrée a échoué."
+                            }
+                            ThreatIntelScheduler.enable(this)
+                            ThreatIntelScheduler.updateNow(this)
+                            ThreatFoxScheduler.enable(this)
+                            ThreatFoxScheduler.updateNow(this)
+                            MalwareBazaarSyncScheduler.enable(this)
+                            MalwareBazaarSyncScheduler.updateNow(this)
+                            respond(result, mapOf(
+                                "saved" to true,
+                                "verified" to true,
+                                "scheduled" to true,
+                                "message" to "Clé abuse.ch commune enregistrée et vérifiée. Les synchronisations URLhaus, ThreatFox et MalwareBazaar sont programmées."
+                            ))
+                        } catch (error: Exception) {
+                            Log.e("IKAR", "abuse.ch shared Auth-Key save failed", error)
+                            fail(result, "ABUSECH_KEY_SAVE_FAILED",
+                                "Enregistrement de la clé commune impossible : ${error.localizedMessage ?: error.javaClass.simpleName}.")
+                        }
+                    }
+                }
+                "updateAllThreatDatabasesNow" -> {
+                    YaraForgeRulesScheduler.updateNow(this)
+                    val keyConfigured = ThreatIntelStore.hasAuthKey(this) &&
+                        ThreatFoxStore.hasKey(this) && MalwareBazaarStore.hasAuthKey(this)
+                    if (keyConfigured) {
+                        ThreatIntelScheduler.updateNow(this)
+                        ThreatFoxScheduler.updateNow(this)
+                        MalwareBazaarSyncScheduler.updateNow(this)
+                    }
+                    respond(result, mapOf(
+                        "scheduled" to true,
+                        "yaraScheduled" to true,
+                        "abuseChScheduled" to keyConfigured,
+                        "message" to if (keyConfigured)
+                            "YARA Forge, URLhaus, ThreatFox et MalwareBazaar : actualisations programmées."
+                        else
+                            "YARA Forge actualisé sans clé. Pour URLhaus, ThreatFox et MalwareBazaar, configure une seule clé abuse.ch commune."
+                    ))
+                }
                 "updateYaraDatabaseNow" -> {
                     YaraForgeRulesScheduler.updateNow(this)
                     respond(result, mapOf("scheduled" to true, "message" to "Mise à jour YARA Forge Full mise en file d'attente."))
