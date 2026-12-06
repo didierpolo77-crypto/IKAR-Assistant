@@ -101,8 +101,14 @@ jobs:
 
       - name: Verify ARMv7 APK native libraries
         run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
+          APK="$(find app/build/outputs -type f -name '*release*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::No release APK found under app/build/outputs."
+            find app/build/outputs -maxdepth 5 -type f -print || true
+            exit 1
+          fi
           test -s "$APK"
+          echo "Verifying APK: $APK"
           echo "Native libraries packaged in APK:"
           unzip -Z1 "$APK" | grep -E '(^|/)lib/armeabi-v7a/.*\.so' || true
           unzip -Z1 "$APK" | grep -q 'lib/armeabi-v7a/libikar_yara.so'
