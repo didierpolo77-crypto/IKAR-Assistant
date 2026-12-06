@@ -74,6 +74,8 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingActionResult: MethodChannel.Result? = null
     private var pendingBackupId: String? = null
+    @Volatile private var cachedFirebaseIdToken: String? = null
+    @Volatile private var cachedFirebaseIdTokenExpiryMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -229,16 +231,19 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "getAiApiStatus" -> respond(result, mapOf(
-                    "configured" to (readAiApiToken() != null),
-                    "provider" to (getSharedPreferences(AI_PREFS, MODE_PRIVATE).getString(AI_PROVIDER_KEY, "huggingface") ?: "huggingface"),
+                    "configured" to (hasFirebaseAuthConfig() || readAiApiToken() != null),
+                    "authentication" to if (hasFirebaseAuthConfig()) "firebase-anonymous" else "legacy-token",
+                    "provider" to (getSharedPreferences(AI_PREFS, MODE_PRIVATE).getString(AI_PROVIDER_KEY, "gemini") ?: "gemini"),
                     "endpoint" to AI_CHAT_ENDPOINT,
                     "healthEndpoint" to AI_HEALTH_ENDPOINT
                 ))
                 "testAiConnection" -> io.execute {
                     val test = runCatching {
-                        check(readAiApiToken() != null) { "Jeton IKAR absent ou illisible dans Android Keystore. Réenregistre le jeton d'accès IKAR." }
+                        check(hasFirebaseAuthConfig() || readAiApiToken() != null) {
+                            "Authentification Firebase non configurée et aucun ancien jeton IKAR disponible."
+                        }
                         val provider = getSharedPreferences(AI_PREFS, MODE_PRIVATE)
-                            .getString(AI_PROVIDER_KEY, "huggingface") ?: "huggingface"
+                            .getString(AI_PROVIDER_KEY, "gemini") ?: "gemini"
                         val health = checkAiProviderHealth(provider)
                         val response = requestOnlineAssistant("Réponds uniquement par OK.", emptyList())
                         check(response["mode"] == "online") { "Vercel est accessible (${health["status"]}), mais le fournisseur $provider n'a pas répondu en ligne." }
@@ -608,8 +613,11 @@ class MainActivity : FlutterActivity() {
         const val AI_HEALTH_ENDPOINT = "https://ikar-cloudflare-worker-v4gl.vercel.app/api/health"
         const val AI_PREFS = "ikar_ai_connection"
         const val AI_TOKEN_KEY = "encrypted_api_token"
+        const val FIREBASE_REFRESH_TOKEN_KEY = "encrypted_firebase_refresh_token"
         const val AI_PROVIDER_KEY = "selected_provider"
         const val AI_KEY_ALIAS = "ikar_ai_api_token_v1"
+        const val FIREBASE_SIGNUP_ENDPOINT = "https://identitytoolkit.googleapis.com/v1/accounts:signUp"
+        const val FIREBASE_REFRESH_ENDPOINT = "https://securetoken.googleapis.com/v1/token"
     }
 
     private fun aiSecretKey(): SecretKey {
@@ -650,6 +658,122 @@ class MainActivity : FlutterActivity() {
         }.getOrNull()
     }
 
+    private fun hasFirebaseAuthConfig(): Boolean = BuildConfig.FIREBASE_WEB_API_KEY.isNotBlank()
+
+    private fun encryptAiSecret(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, aiSecretKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+    }
+
+    private fun decryptAiSecret(encoded: String): String {
+        val payload = Base64.decode(encoded, Base64.NO_WRAP)
+        require(payload.size > 12) { "Donnée chiffrée invalide." }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, aiSecretKey(), GCMParameterSpec(128, payload.copyOfRange(0, 12)))
+        return String(cipher.doFinal(payload.copyOfRange(12, payload.size)), Charsets.UTF_8)
+    }
+
+    private fun saveFirebaseRefreshToken(token: String) {
+        require(token.isNotBlank()) { "Firebase n'a pas fourni de jeton de renouvellement." }
+        getSharedPreferences(AI_PREFS, MODE_PRIVATE).edit()
+            .putString(FIREBASE_REFRESH_TOKEN_KEY, encryptAiSecret(token))
+            .apply()
+    }
+
+    private fun readFirebaseRefreshToken(): String? {
+        val encoded = getSharedPreferences(AI_PREFS, MODE_PRIVATE)
+            .getString(FIREBASE_REFRESH_TOKEN_KEY, null) ?: return null
+        return runCatching { decryptAiSecret(encoded) }.getOrNull()
+    }
+
+    private fun firebaseRequest(url: String, body: ByteArray, contentType: String): JSONObject {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 15000
+            doOutput = true
+            setRequestProperty("Content-Type", contentType)
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
+            if (status !in 200..299) {
+                val detail = json.optJSONObject("error")?.optString("message").orEmpty()
+                val hint = when {
+                    detail.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ->
+                        "Active la méthode de connexion Anonyme dans Firebase Authentication > Méthode de connexion."
+                    detail.contains("API_KEY_INVALID", ignoreCase = true) ->
+                        "La clé Web Firebase configurée dans la compilation est invalide."
+                    else -> detail.ifBlank { "HTTP $status" }
+                }
+                throw IllegalStateException("Authentification Firebase : $hint")
+            }
+            return json
+        } catch (error: java.net.SocketTimeoutException) {
+            throw IllegalStateException("Délai dépassé pendant l'authentification Firebase.")
+        } catch (error: java.net.UnknownHostException) {
+            throw IllegalStateException("Firebase est inaccessible : vérifie la connexion Internet.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun getFirebaseIdToken(): String {
+        check(hasFirebaseAuthConfig()) {
+            "La clé Web Firebase n'est pas intégrée à cette compilation. Configure FIREBASE_WEB_API_KEY dans GitHub Actions puis reconstruis l'APK."
+        }
+        val now = System.currentTimeMillis()
+        cachedFirebaseIdToken?.takeIf { now < cachedFirebaseIdTokenExpiryMs - 60000L }?.let { return it }
+
+        val apiKey = BuildConfig.FIREBASE_WEB_API_KEY
+        val oldRefreshToken = readFirebaseRefreshToken()
+        val response = if (oldRefreshToken == null) {
+            firebaseRequest(
+                "$FIREBASE_SIGNUP_ENDPOINT?key=$apiKey",
+                JSONObject().put("returnSecureToken", true).toString().toByteArray(Charsets.UTF_8),
+                "application/json; charset=utf-8"
+            )
+        } else {
+            val form = "grant_type=refresh_token&refresh_token=" +
+                java.net.URLEncoder.encode(oldRefreshToken, "UTF-8")
+            try {
+                firebaseRequest(
+                    "$FIREBASE_REFRESH_ENDPOINT?key=$apiKey",
+                    form.toByteArray(Charsets.UTF_8),
+                    "application/x-www-form-urlencoded; charset=utf-8"
+                )
+            } catch (error: IllegalStateException) {
+                val message = error.message.orEmpty()
+                if (!message.contains("INVALID_REFRESH_TOKEN", true) &&
+                    !message.contains("TOKEN_EXPIRED", true) &&
+                    !message.contains("USER_NOT_FOUND", true)) throw error
+                firebaseRequest(
+                    "$FIREBASE_SIGNUP_ENDPOINT?key=$apiKey",
+                    JSONObject().put("returnSecureToken", true).toString().toByteArray(Charsets.UTF_8),
+                    "application/json; charset=utf-8"
+                )
+            }
+        }
+
+        val idToken = response.optString("idToken").ifBlank { response.optString("id_token") }
+        val refreshToken = response.optString("refreshToken").ifBlank { response.optString("refresh_token") }
+        val expiresIn = response.optString("expiresIn").ifBlank { response.optString("expires_in") }
+            .toLongOrNull() ?: 3600L
+        check(idToken.isNotBlank() && refreshToken.isNotBlank()) {
+            "Firebase n'a pas retourné les jetons attendus."
+        }
+        saveFirebaseRefreshToken(refreshToken)
+        cachedFirebaseIdToken = idToken
+        cachedFirebaseIdTokenExpiryMs = System.currentTimeMillis() + expiresIn * 1000L
+        return idToken
+    }
+
     private fun checkAiProviderHealth(provider: String): Map<String, Any> {
         val connection = (URL(AI_HEALTH_ENDPOINT).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -683,10 +807,14 @@ class MainActivity : FlutterActivity() {
         question: String,
         history: List<Map<String, Any?>>
     ): Map<String, Any> {
-        val token = readAiApiToken()
-            ?: return mapOf("answer" to OfflineChatEngine.answer(question, emptyList()), "mode" to "offline-native")
+        val token = if (hasFirebaseAuthConfig()) {
+            getFirebaseIdToken()
+        } else {
+            readAiApiToken()
+                ?: return mapOf("answer" to OfflineChatEngine.answer(question, emptyList()), "mode" to "offline-native")
+        }
         val selectedProvider = getSharedPreferences(AI_PREFS, MODE_PRIVATE)
-            .getString(AI_PROVIDER_KEY, "huggingface") ?: "huggingface"
+            .getString(AI_PROVIDER_KEY, "gemini") ?: "gemini"
         val agentMode = selectedProvider == "gemini"
         val payload = JSONObject().put("message", question).put("provider", selectedProvider)
             .put("agentMode", agentMode).put("history", JSONArray().apply {
