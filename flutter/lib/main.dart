@@ -682,6 +682,16 @@ class _ModulePageState extends State<ModulePage> {
           _detail('Notifications retirées', '${notificationStatus?['notificationsRemoved'] ?? 0}'),
           _detail('Notifications actuellement visibles', '${notificationStatus?['activeNotifications'] ?? 0}'),
           _detail('Événements sensibles repérés', '${notificationStatus?['sensitiveCount'] ?? 0}'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Lire les notifications à voix haute'),
+            subtitle: const Text('Lecture locale en français. Le contenu des alertes de banque et des codes de vérification reste masqué. Aucune notification n’est enregistrée ou envoyée.'),
+            value: notificationStatus?['readNotificationsAloud'] == true,
+            onChanged: (enabled) => _run(() async {
+              final result = await callNative('setNotificationReadAloud', {'enabled': enabled});
+              if (mounted) setState(() => notificationStatus = result);
+            }),
+          ),
           _action('Autoriser la lecture des notifications des applications', Icons.notifications_active, () => _run(() async {
             await callNative('openNotificationAccessSettings');
             if (mounted) setState(() => message = 'Dans Accès aux notifications, active IKAR. Cette autorisation permet de recevoir les événements et de lire leur contenu pour analyse locale.');

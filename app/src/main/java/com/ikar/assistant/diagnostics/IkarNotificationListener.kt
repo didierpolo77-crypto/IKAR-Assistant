@@ -53,6 +53,7 @@ class IkarNotificationListener : NotificationListenerService() {
         }
         val classification = classifyNotification(title, body)
         val appLabel = applicationLabel(sbn.packageName)
+        NotificationVoiceAnnouncer.announce(this, appLabel, title, body, classification)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val count = prefs.getInt("notifications_seen", 0) + 1
         appendPrivateHistory(prefs, sbn.packageName, appLabel, classification, "posted")
