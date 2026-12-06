@@ -85,15 +85,8 @@ internal object NotificationVoiceAnnouncer {
         val current = engine ?: return
         val text = pendingText ?: return
         pendingText = null
-        val result = current.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ikar-notification")
-        val status = if (result == TextToSpeech.SUCCESS) {
-            "Lecture vocale locale activée."
-        } else {
-            "Impossible de lire cette notification à voix haute."
-        }
-        // Persist only the status, never the notification title or body.
-        // The listener owns the same private preferences namespace.
         current.setSpeechRate(1.0f)
+        current.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ikar-notification")
         // No notification content is retained after handing it to Android TTS.
     }
 }
