@@ -40,6 +40,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.5'
           channel: stable
           cache: true
 
@@ -82,7 +83,7 @@ jobs:
           test -d "$FLUTTER_ROOT/packages/flutter_tools/gradle"
           printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > local.properties
 
-      - name: Set up Gradle 8.13
+      - name: Set up Gradle 8.13 (compatible with pinned Flutter 3.38.5)
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
