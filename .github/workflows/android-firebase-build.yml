@@ -17,7 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
+      # Firebase Web API keys are public client identifiers; the value is supplied from the Firebase project configuration.
+      FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY || 'AIzaSyA1stVNv5xwq0VIIN77zhWzFbSvbPBKaFU' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
