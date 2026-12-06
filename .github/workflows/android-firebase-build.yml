@@ -2,7 +2,7 @@ name: IKAR Android ARMv7 build
 
 on:
   pull_request:
-    branches: [main, fix/threat-intel-key-save-diagnostics, feature/firebase-anonymous-auth, feature/ikar-post-build-hardening]
+    branches: [main, fix/threat-intel-key-save-diagnostics, feature/firebase-anonymous-auth, feature/ikar-post-build-hardening, feature/ikar-security-dashboard-firewall]
   push:
     branches:
       - main
