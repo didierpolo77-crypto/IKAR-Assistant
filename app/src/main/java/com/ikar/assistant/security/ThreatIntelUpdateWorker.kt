@@ -114,7 +114,7 @@ class ThreatIntelUpdateWorker(
             ThreatIntelStore.mergeKnownSha256(applicationContext, hashes)
             ThreatIntelStore.setUpdateStatus(
                 applicationContext,
-                "Mise à jour OK : ${activeUrls.size} URLs en ligne ajoutées/actualisées, ${explicitlyOfflineUrls.size} URLs explicitement hors ligne retirées, ${ThreatIntelStore.indicatorCount(applicationContext)} URL(s) conservée(s), ${hashes.size} empreintes reçues."
+                "Mise à jour OK (flux récent URLhaus, fenêtre d’environ 3 jours, max. 1 000 par requête) : ${activeUrls.size} URLs en ligne, ${explicitlyOfflineUrls.size} URLs hors ligne retirées, ${ThreatIntelStore.indicatorCount(applicationContext)} URLs conservées, ${hashes.size} empreintes reçues."
             )
             Result.success()
         } catch (_: AuthRejected) {
