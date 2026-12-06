@@ -91,17 +91,20 @@ jobs:
       - name: Run Android unit tests and build release APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
 
-      - name: Verify ARMv7 APK native libraries
-        run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
-          test -s "$APK"
-          unzip -l "$APK" | grep -q "lib/armeabi-v7a/libikar_yara.so"
-          unzip -l "$APK" | grep -q "lib/armeabi-v7a/libhev-socks5-tunnel.so"
-
-      - name: Upload release APK
+      - name: Upload release APK for inspection
         uses: actions/upload-artifact@v4
         with:
           name: ikar-android-armv7-release
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Verify ARMv7 APK native libraries
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          echo "Native libraries packaged in APK:"
+          unzip -Z1 "$APK" | grep -E '(^|/)lib/armeabi-v7a/.*\\.so
+ || true
+          unzip -Z1 "$APK" | grep -q 'lib/armeabi-v7a/libikar_yara.so'
+          unzip -Z1 "$APK" | grep -q 'lib/armeabi-v7a/libhev-socks5-tunnel.so'
