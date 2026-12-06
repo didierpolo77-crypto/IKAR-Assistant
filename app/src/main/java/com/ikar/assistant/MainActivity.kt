@@ -473,22 +473,16 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "updateAllThreatDatabasesNow" -> {
-                    YaraForgeRulesScheduler.updateNow(this)
-                    val keyConfigured = ThreatIntelStore.hasAuthKey(this) &&
-                        ThreatFoxStore.hasKey(this) && MalwareBazaarStore.hasAuthKey(this)
-                    if (keyConfigured) {
-                        ThreatIntelScheduler.updateNow(this)
-                        ThreatFoxScheduler.updateNow(this)
-                        MalwareBazaarSyncScheduler.updateNow(this)
-                    }
+                    val abuseChScheduled = AbuseChCredentialBridge.updateAll(this)
+                    if (!abuseChScheduled) YaraForgeRulesScheduler.updateNow(this)
                     respond(result, mapOf(
                         "scheduled" to true,
                         "yaraScheduled" to true,
-                        "abuseChScheduled" to keyConfigured,
-                        "message" to if (keyConfigured)
-                            "YARA Forge, URLhaus, ThreatFox et MalwareBazaar : actualisations programmées."
+                        "abuseChScheduled" to abuseChScheduled,
+                        "message" to if (abuseChScheduled)
+                            "YARA Forge, URLhaus, ThreatFox et MalwareBazaar : mises à jour programmées automatiquement avec la clé déjà enregistrée."
                         else
-                            "YARA Forge actualisé sans clé. Pour URLhaus, ThreatFox et MalwareBazaar, configure une seule clé abuse.ch commune."
+                            "YARA Forge est programmée sans clé. Aucune clé abuse.ch déjà enregistrée n'a été trouvée : URLhaus, ThreatFox et MalwareBazaar nécessitent leur Auth-Key officielle."
                     ))
                 }
                 "updateYaraDatabaseNow" -> {
