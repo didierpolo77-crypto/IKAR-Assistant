@@ -2,10 +2,13 @@ package com.ikar.assistant.security
 
 import android.content.Context
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import org.json.JSONObject
@@ -15,6 +18,7 @@ import java.util.concurrent.TimeUnit
 
 object ThreatIntelScheduler {
     private const val UNIQUE_WORK = "ikar_urlhaus_threat_intel"
+    private const val IMMEDIATE_WORK = "ikar_urlhaus_threat_intel_now"
 
     fun enable(context: Context) {
         val constraints = Constraints.Builder()
@@ -32,14 +36,24 @@ object ThreatIntelScheduler {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        val request = androidx.work.OneTimeWorkRequestBuilder<ThreatIntelUpdateWorker>()
+        // Do not queue duplicate downloads every time the dashboard/startup requests a sync.
+        // The encrypted Auth-Key is reused; the user is never prompted again here.
+        if (ThreatIntelStore.readAuthKey(context).isNullOrBlank()) {
+            ThreatIntelStore.setUpdateStatus(context, "Clé URLhaus absente ou illisible : synchronisation en attente.")
+            return
+        }
+        val request = OneTimeWorkRequestBuilder<ThreatIntelUpdateWorker>()
             .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context).enqueue(request)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            IMMEDIATE_WORK, ExistingWorkPolicy.KEEP, request
+        )
     }
 
     fun disable(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK)
+        WorkManager.getInstance(context).cancelUniqueWork(IMMEDIATE_WORK)
     }
 }
 
@@ -100,7 +114,7 @@ class ThreatIntelUpdateWorker(
             ThreatIntelStore.mergeKnownSha256(applicationContext, hashes)
             ThreatIntelStore.setUpdateStatus(
                 applicationContext,
-                "Mise à jour OK : ${activeUrls.size} URLs en ligne ajoutées/actualisées, ${explicitlyOfflineUrls.size} URLs explicitement hors ligne retirées, ${ThreatIntelStore.indicatorCount(applicationContext)} URL(s) conservée(s), ${hashes.size} empreintes reçues."
+                "Mise à jour OK (flux récent URLhaus, fenêtre d’environ 3 jours, max. 1 000 par requête) : ${activeUrls.size} URLs en ligne, ${explicitlyOfflineUrls.size} URLs hors ligne retirées, ${ThreatIntelStore.indicatorCount(applicationContext)} URLs conservées, ${hashes.size} empreintes reçues."
             )
             Result.success()
         } catch (_: AuthRejected) {
