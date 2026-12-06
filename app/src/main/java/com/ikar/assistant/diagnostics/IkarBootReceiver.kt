@@ -35,6 +35,7 @@ class IkarBootReceiver : BroadcastReceiver() {
         }
         scheduleStep(app, "folder_audit") { FolderAuditScheduler.enable(app) }
         scheduleStep(app, "yara_forge_schedule") { YaraForgeRulesScheduler.enable(app) }
+        scheduleStep(app, "yara_forge_update") { YaraForgeRulesScheduler.updateNow(app) }
         scheduleStep(app, "malwarebazaar_schedule") { MalwareBazaarSyncScheduler.enable(app) }
         scheduleStep(app, "malwarebazaar_update") {
             if (MalwareBazaarStore.hasAuthKey(app)) MalwareBazaarSyncScheduler.updateNow(app)
