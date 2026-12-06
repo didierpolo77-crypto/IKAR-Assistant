@@ -2,7 +2,7 @@ name: IKAR Android ARMv7 build
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/threat-intel-key-save-diagnostics]
   push:
     branches:
       - main
