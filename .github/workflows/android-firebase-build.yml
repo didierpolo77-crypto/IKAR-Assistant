@@ -76,6 +76,12 @@ jobs:
         working-directory: flutter
         run: flutter test
 
+      - name: Configure Flutter SDK for Android Gradle
+        run: |
+          test -n "$FLUTTER_ROOT"
+          test -d "$FLUTTER_ROOT/packages/flutter_tools/gradle"
+          printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > local.properties
+
       - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
