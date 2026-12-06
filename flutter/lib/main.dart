@@ -125,7 +125,6 @@ class _DashboardPageState extends State<DashboardPage> {
               final notifications = data?['notifications'] as Map<String, dynamic>? ?? {};
               final startup = data?['startup'] as Map<String, dynamic>? ?? {};
               final yara = data?['yara'] as Map<String, dynamic>? ?? {};
-              final runtime = data?['runtime'] as Map<String, dynamic>? ?? {};
               final issues = <String>[];
               if (firewall['dnsFirewallRunning'] != true) issues.add('Pare-feu désactivé');
               if (downloads['enabled'] != true) issues.add('Surveillance des téléchargements inactive');
