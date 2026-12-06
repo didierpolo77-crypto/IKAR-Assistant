@@ -539,6 +539,16 @@ class _ModulePageState extends State<ModulePage> {
     if (mounted) setState(() => message = 'Règle supprimée.');
   });
 
+  TableRow _firewallTableRow(String left, String right, {bool header = false}) => TableRow(
+    decoration: BoxDecoration(color: header ? const Color(0xFF183D27) : Colors.transparent),
+    children: [
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+        child: Text(left, style: TextStyle(color: header ? green : muted, fontWeight: header ? FontWeight.bold : FontWeight.normal))),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+        child: Text(right, textAlign: TextAlign.end, style: TextStyle(fontWeight: FontWeight.w700, color: header ? green : null))),
+    ],
+  );
+
   Widget _action(String label, IconData icon, VoidCallback? onPressed) => SizedBox(
     width: double.infinity,
     child: FilledButton.icon(
@@ -688,6 +698,23 @@ class _ModulePageState extends State<ModulePage> {
           _detail('Flux réellement évalués par le moteur', '${firewallDashboard?['evaluatedFlowCount'] ?? 0}'),
           _detail('Flux avec application identifiée', '${firewallDashboard?['uidAttributionCoveragePercent'] ?? 0}%'),
           _detail('Flux avec UID inconnu', '${firewallDashboard?['unknownOwnerFlowCount'] ?? 0}'),
+          const SizedBox(height: 12),
+          const Text('RÉSUMÉ DES ACTIONS DU PARE-FEU', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          Table(
+            border: TableBorder.all(color: const Color(0xFF314438), borderRadius: BorderRadius.circular(8)),
+            columnWidths: const {0: FlexColumnWidth(1.7), 1: FlexColumnWidth(1)},
+            children: [
+              _firewallTableRow('Contrôle', 'Résultat', header: true),
+              _firewallTableRow('Flux évalués', '${firewallDashboard?['evaluatedFlowCount'] ?? 0}'),
+              _firewallTableRow('Autorisés', '${firewallDashboard?['allowedFlowCount'] ?? 0}'),
+              _firewallTableRow('Bloqués', '${firewallDashboard?['blockedFlowCount'] ?? 0}'),
+              _firewallTableRow('Attribution UID', '${firewallDashboard?['uidAttributionCoveragePercent'] ?? 0}%'),
+              _firewallTableRow('DNS bloqués', '${firewall?['blockedCount'] ?? 0}'),
+              _firewallTableRow('DNS autorisés', '${firewall?['allowedCount'] ?? 0}'),
+              _firewallTableRow('Erreurs DNS', '${firewall?['errorCount'] ?? 0}'),
+            ],
+          ),
+          const SizedBox(height: 14),
           _detail('Connexions autorisées observées', '${firewallDashboard?['allowedFlowCount'] ?? 0}'),
           _detail('Connexions bloquées observées', '${firewallDashboard?['blockedFlowCount'] ?? 0}'),
           _notice('Une couverture UID inférieure à 100 % signifie que certaines connexions sont évaluées avec la politique générale et non avec une règle propre à leur application.'),
@@ -752,14 +779,26 @@ class _ModulePageState extends State<ModulePage> {
           const SizedBox(height: 12),
           const Text('CONSOMMATION PAR APPLICATION (24 H)', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           if (firewallDashboard?['usageStatsAvailable'] == true)
-            ...((firewallDashboard?['appUsage'] as List? ?? const []).take(12).map((raw) {
-              final item = Map<String, dynamic>.from(raw as Map);
-              return Card(color: panel, child: ListTile(
-                dense: true,
-                title: Text('${item['appName']}'),
-                subtitle: Text('Reçu ${_formatBytes(item['receivedBytes'])} · Envoyé ${_formatBytes(item['sentBytes'])}'),
-              ));
-            }))
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columnSpacing: 18,
+                headingRowColor: WidgetStateProperty.all(const Color(0xFF183D27)),
+                columns: const [
+                  DataColumn(label: Text('Application')),
+                  DataColumn(label: Text('Reçu')),
+                  DataColumn(label: Text('Envoyé')),
+                ],
+                rows: ((firewallDashboard?['appUsage'] as List? ?? const []).take(20).map((raw) {
+                  final item = Map<String, dynamic>.from(raw as Map);
+                  return DataRow(cells: [
+                    DataCell(SizedBox(width: 135, child: Text('${item['appName'] ?? 'Application'}', overflow: TextOverflow.ellipsis))),
+                    DataCell(Text(_formatBytes(item['receivedBytes']))),
+                    DataCell(Text(_formatBytes(item['sentBytes']))),
+                  ]);
+                })).toList(),
+              ),
+            )
           else
             _notice('Les volumes par application seront visibles après autorisation Android.'),
           const SizedBox(height: 12),
