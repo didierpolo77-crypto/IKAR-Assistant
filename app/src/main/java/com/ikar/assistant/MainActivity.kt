@@ -90,15 +90,9 @@ class MainActivity : FlutterActivity() {
         startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
         startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
         startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
-        startupStep("malwarebazaar_schedule") { MalwareBazaarSyncScheduler.enable(this) }
-        startupStep("malwarebazaar_update_enqueue") {
-            if (MalwareBazaarStore.hasAuthKey(this)) MalwareBazaarSyncScheduler.updateNow(this)
-        }
-        startupStep("threatfox_schedule_and_update") {
-            if (ThreatFoxStore.hasKey(this)) {
-                ThreatFoxScheduler.enable(this)
-                ThreatFoxScheduler.updateNow(this)
-            }
+        startupStep("abusech_shared_credentials_and_updates") {
+            // Reuse a previously saved encrypted key from any feed; never prompt at startup.
+            AbuseChCredentialBridge.updateAll(this)
         }
         startupStep("emergency_window_policy") {
             if (SecurityCenter.isEmergency(this)) {
