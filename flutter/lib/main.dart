@@ -938,7 +938,7 @@ class DiagnosticPage extends StatelessWidget {
           _row('Empreintes SHA-256 locales', '${threatIntel['malwareBazaarCount'] ?? 0}'),
           _row('Clé API', threatIntel['malwareBazaarKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
           Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['malwareBazaarStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
-          FilledButton.icon(onPressed: () => _configureKey(context, 'saveAbuseChAuthKey', 'Clé commune abuse.ch'), icon: const Icon(Icons.key), label: const Text('Configurer une seule clé abuse.ch')),
+          FilledButton.icon(onPressed: () => _configureKey(context, 'saveAbuseChAuthKey', 'Clé commune abuse.ch'), icon: const Icon(Icons.key), label: const Text('Enregistrer la clé abuse.ch (une seule fois)')),
           const SizedBox(height: 16),
           const Text('BASE URLHAUS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('URLs malveillantes locales', '${threatIntel['urlhausUrlCount'] ?? 0}'),
@@ -954,7 +954,7 @@ class DiagnosticPage extends StatelessWidget {
           const Text('ThreatFox conserve les métadonnées IOC séparément de MalwareBazaar et URLhaus. La base locale garde les anciennes entrées, mais les indicateurs sont considérés expirés après six mois.', style: TextStyle(color: muted, height: 1.3)),
           const SizedBox(height: 16),
           const Text('ACTUALISATION GLOBALE DES BASES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-          const Text('YARA Forge se met à jour sans clé. La même clé gratuite abuse.ch active les synchronisations URLhaus, ThreatFox et MalwareBazaar.', style: TextStyle(color: muted, height: 1.3)),
+          const Text('IKAR réutilise automatiquement la clé abuse.ch déjà enregistrée : aucune nouvelle saisie à chaque mise à jour. YARA Forge se met à jour sans clé. Les trois flux abuse.ch sont synchronisés en arrière-plan dès qu'une clé est déjà disponible.', style: TextStyle(color: muted, height: 1.3)),
           FilledButton.icon(onPressed: () async {
             final result = await native.invokeMethod<Map>('updateAllThreatDatabasesNow');
             if (!context.mounted) return;
