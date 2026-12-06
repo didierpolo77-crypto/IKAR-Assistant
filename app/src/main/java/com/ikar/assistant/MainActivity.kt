@@ -1184,30 +1184,73 @@ class MainActivity : FlutterActivity() {
 
     private fun diagnoseStorageAccess(): Map<String, Any> {
         val allFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
-        val rawUri = getSharedPreferences("ikar_security_center", MODE_PRIVATE).getString("monitored_folder_uri", null)
+        val rawUri = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
+            .getString("monitored_folder_uri", null)
         return try {
-            val root = if (allFiles) {
-                androidx.documentfile.provider.DocumentFile.fromFile(Environment.getExternalStorageDirectory())
+            if (allFiles) {
+                // MANAGE_EXTERNAL_STORAGE grants direct filesystem access. A file:// URI
+                // should be tested with FileInputStream, not ContentResolver, otherwise
+                // the diagnostic can falsely report a read failure on a valid permission.
+                val root = Environment.getExternalStorageDirectory()
+                val children = root.listFiles()?.toList()
+                    ?: throw java.io.IOException("Impossible de lister le stockage partagé.")
+                val sample = children.firstOrNull { it.isFile && it.canRead() }
+                val sampleReadable = sample?.let { file ->
+                    runCatching { java.io.FileInputStream(file).use { true } }.getOrDefault(false)
+                } ?: false
+                mapOf(
+                    "readable" to true,
+                    "scope" to "stockage partagé",
+                    "childrenFound" to children.size,
+                    "sampleReadable" to sampleReadable,
+                    "detail" to if (sample == null) {
+                        "Stockage listable ; aucun fichier lisible trouvé à la racine pour le test."
+                    } else if (sampleReadable) {
+                        "Accès direct au stockage partagé et ouverture d'un fichier de contrôle réussis."
+                    } else {
+                        "Stockage listable, mais ouverture du fichier de contrôle échouée."
+                    }
+                )
             } else if (!rawUri.isNullOrBlank()) {
-                androidx.documentfile.provider.DocumentFile.fromTreeUri(this, Uri.parse(rawUri))
-            } else null
-            if (root == null) {
-                mapOf("readable" to false, "scope" to "aucun", "childrenFound" to 0, "sampleReadable" to false,
-                    "detail" to "Aucun accès étendu ni dossier SAF enregistré.")
-            } else {
+                val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, Uri.parse(rawUri))
+                    ?: throw java.io.IOException("Le dossier SAF enregistré n'est plus accessible.")
                 val children = root.listFiles()
                 val sample = children.firstOrNull { it.isFile }
                 val sampleReadable = sample?.uri?.let { uri ->
-                    runCatching { contentResolver.openInputStream(uri)?.use { it.read() >= -1 } ?: false }.getOrDefault(false)
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { true } ?: false
+                    }.getOrDefault(false)
                 } ?: false
-                mapOf("readable" to true, "scope" to if (allFiles) "stockage partagé" else "dossier SAF choisi",
-                    "childrenFound" to children.size, "sampleReadable" to sampleReadable,
-                    "detail" to if (sample == null) "Dossier listable, aucun fichier pour tester la lecture." else if (sampleReadable) "Lecture d'un fichier de contrôle réussie." else "Dossier listable, lecture du fichier de contrôle échouée.")
+                mapOf(
+                    "readable" to true,
+                    "scope" to "dossier SAF choisi",
+                    "childrenFound" to children.size,
+                    "sampleReadable" to sampleReadable,
+                    "detail" to if (sample == null) {
+                        "Dossier SAF listable ; aucun fichier pour tester la lecture."
+                    } else if (sampleReadable) {
+                        "Lecture d'un fichier du dossier SAF réussie."
+                    } else {
+                        "Dossier SAF listable, mais lecture du fichier de contrôle échouée."
+                    }
+                )
+            } else {
+                mapOf(
+                    "readable" to false,
+                    "scope" to "aucun",
+                    "childrenFound" to 0,
+                    "sampleReadable" to false,
+                    "detail" to "Aucun accès étendu ni dossier SAF enregistré."
+                )
             }
         } catch (error: Exception) {
-            mapOf("readable" to false, "scope" to if (allFiles) "stockage partagé" else "dossier SAF choisi",
-                "childrenFound" to 0, "sampleReadable" to false,
-                "detail" to "${error.javaClass.simpleName}: ${error.localizedMessage ?: "Accès refusé"}".take(400))
+            mapOf(
+                "readable" to false,
+                "scope" to if (allFiles) "stockage partagé" else "dossier SAF choisi",
+                "childrenFound" to 0,
+                "sampleReadable" to false,
+                "detail" to "${error.javaClass.simpleName}: ${error.localizedMessage ?: "Accès refusé"}".take(400)
+            )
         }
     }
 
