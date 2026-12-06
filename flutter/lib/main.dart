@@ -954,7 +954,7 @@ class DiagnosticPage extends StatelessWidget {
           const Text('ThreatFox conserve les métadonnées IOC séparément de MalwareBazaar et URLhaus. La base locale garde les anciennes entrées, mais les indicateurs sont considérés expirés après six mois.', style: TextStyle(color: muted, height: 1.3)),
           const SizedBox(height: 16),
           const Text('ACTUALISATION GLOBALE DES BASES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-          const Text('IKAR réutilise automatiquement la clé abuse.ch déjà enregistrée : aucune nouvelle saisie à chaque mise à jour. YARA Forge se met à jour sans clé. Les trois flux abuse.ch sont synchronisés en arrière-plan dès qu'une clé est déjà disponible.', style: TextStyle(color: muted, height: 1.3)),
+          const Text("IKAR réutilise automatiquement la clé abuse.ch déjà enregistrée : aucune nouvelle saisie à chaque mise à jour. YARA Forge se met à jour sans clé. Les trois flux abuse.ch sont synchronisés en arrière-plan dès qu’une clé est déjà disponible.", style: TextStyle(color: muted, height: 1.3)),
           FilledButton.icon(onPressed: () async {
             final result = await native.invokeMethod<Map>('updateAllThreatDatabasesNow');
             if (!context.mounted) return;
