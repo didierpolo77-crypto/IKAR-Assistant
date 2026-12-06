@@ -1049,81 +1049,6 @@ class DiagnosticPage extends StatelessWidget {
   );
 }
 
-class ApiTokenSettingsPage extends StatefulWidget {
-  const ApiTokenSettingsPage({super.key});
-
-  @override
-  State<ApiTokenSettingsPage> createState() => _ApiTokenSettingsPageState();
-}
-
-class _ApiTokenSettingsPageState extends State<ApiTokenSettingsPage> {
-  final TextEditingController _tokenController = TextEditingController();
-  bool _saving = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _tokenController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final token = _tokenController.text.trim();
-    if (token.isEmpty || _saving) return;
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await callNative('saveAiApiToken', {'token': token});
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Connexion au modèle IA')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Icon(Icons.key, color: green, size: 42),
-          const SizedBox(height: 16),
-          const Text('Jeton API IKAR', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          const Text('Saisis le jeton Bearer IKAR_API_TOKEN défini dans les variables de Vercel. Ce jeton est enregistré dans le stockage sécurisé Android.',
-            style: TextStyle(color: muted, height: 1.4)),
-          const SizedBox(height: 8),
-          const Text('Important : ne saisis pas HF_TOKEN ici. La clé Hugging Face doit rester uniquement dans les variables secrètes de Vercel ; IKAR l’utilise côté serveur.',
-            style: TextStyle(color: Color(0xFFFFD18A), height: 1.4, fontSize: 12)),
-          const SizedBox(height: 18),
-          TextField(controller: _tokenController, obscureText: true, autocorrect: false,
-            enableSuggestions: false, enabled: !_saving,
-            decoration: const InputDecoration(labelText: 'Jeton API IKAR', border: OutlineInputBorder())),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Colors.redAccent)),
-          ],
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: _saving ? null : _save,
-            icon: _saving
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.save),
-            label: Text(_saving ? 'Enregistrement…' : 'Enregistrer le jeton')),
-        ],
-      ),
-    ),
-  );
-}
-
 class AssistantChatPage extends StatefulWidget {
   const AssistantChatPage({super.key});
   @override
@@ -1137,7 +1062,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   bool _busy = false;
   bool _onlineConfigured = false;
   bool _testingConnection = false;
-  String _selectedProvider = 'huggingface';
+  String _selectedProvider = 'gemini';
   bool _savingProvider = false;
 
   @override
@@ -1200,18 +1125,6 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
     } finally {
       if (mounted) setState(() => _testingConnection = false);
     }
-  }
-
-  Future<void> _configureApiToken() async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const ApiTokenSettingsPage()),
-    );
-    if (!mounted || saved != true) return;
-    await _loadAiStatus();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
-    );
   }
 
   Future<void> _executeAgentAction(Map<String, dynamic> action) async {
@@ -1301,7 +1214,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
       actions: [
         IconButton(
           tooltip: _onlineConfigured ? 'Modèle IA en ligne configuré' : 'Configurer le modèle IA',
-          onPressed: _configureApiToken,
+          onPressed: _testingConnection ? null : _testConnection,
           icon: Icon(_onlineConfigured ? Icons.cloud_done : Icons.cloud_off, color: _onlineConfigured ? green : muted),
         ),
       ],
@@ -1317,7 +1230,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
             Text(
               _onlineConfigured
                 ? 'Connexion IA configurée via Vercel. Fournisseur sélectionné : ${_selectedProvider == 'gemini' ? 'Gemini Flash' : 'Hugging Face'}. En cas de panne, IKAR utilise son moteur local.'
-                : 'Mode hors connexion actif. Configure le jeton IKAR puis choisis ton fournisseur IA.',
+                : 'Authentification automatique Firebase en attente de configuration dans la compilation. Gemini Flash sera utilisé dès que le service sera disponible.',
               style: const TextStyle(color: muted, fontSize: 12),
             ),
             const SizedBox(height: 10),
