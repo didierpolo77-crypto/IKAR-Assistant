@@ -607,6 +607,13 @@ class MainActivity : FlutterActivity() {
                 }
                 "getNotificationAccessStatus" -> respond(result, mapOf("enabled" to isNotificationListenerEnabled()))
                 "getNotificationMonitorStatus" -> respond(result, notificationMonitorStatus())
+                "setNotificationReadAloud" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences("ikar_notification_privacy", MODE_PRIVATE).edit()
+                        .putBoolean("read_notifications_aloud", enabled)
+                        .apply()
+                    respond(result, notificationMonitorStatus())
+                }
                 "clearNotificationMonitorHistory" -> {
                     getSharedPreferences("ikar_notification_privacy", MODE_PRIVATE).edit()
                         .putString("history_json", "[]")
@@ -1290,6 +1297,7 @@ class MainActivity : FlutterActivity() {
         }.getOrDefault(emptyList())
         return mapOf(
             "accessEnabled" to isNotificationListenerEnabled(),
+            "readNotificationsAloud" to prefs.getBoolean("read_notifications_aloud", false),
             "listenerConnected" to prefs.getBoolean("listener_connected", false),
             "notificationsSeen" to prefs.getInt("notifications_seen", 0),
             "notificationsRemoved" to prefs.getInt("notifications_removed", 0),
