@@ -16,6 +16,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
+        val firebaseWebApiKey = (project.findProperty("FIREBASE_WEB_API_KEY") as String?) ?: System.getenv("FIREBASE_WEB_API_KEY") ?: ""
         applicationId = "com.ikar.assistant"
         // Hev 2.20.0 declares API 29 as its minimum. This also matches the
         // Android Q+ API used for reliable per-flow UID attribution.
@@ -23,6 +24,7 @@ android {
         targetSdk = 34
         versionCode = 70
         versionName = "0.70.0"
+        buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"$firebaseWebApiKey\"")
         ndk { abiFilters += "armeabi-v7a" }
         externalNativeBuild {
             cmake {
