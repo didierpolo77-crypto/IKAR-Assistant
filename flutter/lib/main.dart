@@ -129,7 +129,7 @@ class _DashboardPageState extends State<DashboardPage> {
               final issues = <String>[];
               if (firewall['dnsFirewallRunning'] != true) issues.add('Pare-feu désactivé');
               if (downloads['enabled'] != true) issues.add('Surveillance des téléchargements inactive');
-              if (notifications['enabled'] != true && notifications['listenerEnabled'] != true) issues.add('Accès notifications à vérifier');
+              if (notifications['accessEnabled'] != true) issues.add('Accès notifications désactivé');
               if (storage['allFilesAccessGranted'] != true && storage['treeUriGranted'] != true) issues.add('Accès stockage limité');
               if (yara['installed'] != true) issues.add('Base YARA non confirmée');
               final startupErrors = (startup['bootFailureCount'] as num?)?.toInt() ?? 0;
@@ -169,7 +169,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       _statusChip('Antivirus', yara['installed'] == true),
                       _statusChip('Pare-feu', firewall['dnsFirewallRunning'] == true),
                       _statusChip('Téléchargements', downloads['enabled'] == true),
-                      _statusChip('Notifications', notifications['enabled'] == true || notifications['listenerEnabled'] == true),
+                      _statusChip('Notifications', notifications['accessEnabled'] == true),
                       _statusChip('Stockage', storage['allFilesAccessGranted'] == true || storage['treeUriGranted'] == true),
                     ]),
                     if (failed) const Padding(
