@@ -1213,7 +1213,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
       title: const Text('Assistant IKAR'),
       actions: [
         IconButton(
-          tooltip: _onlineConfigured ? 'Modèle IA en ligne configuré' : 'Configurer le modèle IA',
+          tooltip: _onlineConfigured ? 'Modèle IA en ligne configuré' : 'Tester la connexion IA',
           onPressed: _testingConnection ? null : _testConnection,
           icon: Icon(_onlineConfigured ? Icons.cloud_done : Icons.cloud_off, color: _onlineConfigured ? green : muted),
         ),
