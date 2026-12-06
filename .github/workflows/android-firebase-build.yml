@@ -18,10 +18,16 @@ jobs:
     timeout-minutes: 90
     env:
       FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
-      ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify Firebase API key configuration
+        run: |
+          if [ -z "$FIREBASE_WEB_API_KEY" ]; then
+            echo "::error::Add the repository secret FIREBASE_WEB_API_KEY before building the Firebase-authenticated APK."
+            exit 1
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
