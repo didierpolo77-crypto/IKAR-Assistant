@@ -21,6 +21,7 @@ import io.flutter.plugin.common.MethodChannel
 import com.ikar.assistant.ai.OfflineChatEngine
 import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.ActionSafetyPolicy
+import com.ikar.assistant.security.AbuseChCredentialBridge
 import com.ikar.assistant.security.AppNetworkUsageMonitor
 import com.ikar.assistant.security.AntivirusScanHistory
 import com.ikar.assistant.security.FileQuarantineStore
