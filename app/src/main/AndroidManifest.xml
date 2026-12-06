@@ -20,6 +20,8 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
+        android:icon="@drawable/ikar_launcher"
+        android:roundIcon="@drawable/ikar_launcher"
         android:label="IKAR Assistant"
         android:supportsRtl="true"
         android:theme="@style/LaunchTheme">

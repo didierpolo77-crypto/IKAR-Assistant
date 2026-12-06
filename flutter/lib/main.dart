@@ -53,63 +53,157 @@ Future<Map<String, dynamic>> callNative(String method, [Map<String, dynamic>? ar
   return Map<String, dynamic>.from(envelope['data'] as Map? ?? {});
 }
 
-class DashboardPage extends StatelessWidget {
+class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  late Future<Map<String, dynamic>> _overview;
+
+  Future<Map<String, dynamic>> _safe(String method) async {
+    try { return await callNative(method); } catch (error) {
+      return {'_error': error.toString().replaceFirst('Exception: ', '')};
+    }
+  }
+
+  Future<Map<String, dynamic>> _loadOverview() async {
+    final values = await Future.wait([
+      _safe('getSecurityCapabilities'),
+      _safe('getFirewallStatus'),
+      _safe('getDownloadMonitoringStatus'),
+      _safe('getStorageAccessStatus'),
+      _safe('getNotificationMonitorStatus'),
+      _safe('getStartupDiagnostics'),
+      _safe('getYaraDatabaseStatus'),
+      _safe('getRuntimeAccessStatus'),
+    ]);
+    return {'security': values[0], 'firewall': values[1], 'downloads': values[2],
+      'storage': values[3], 'notifications': values[4], 'startup': values[5],
+      'yara': values[6], 'runtime': values[7]};
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _overview = _loadOverview();
+  }
+
+  void _refresh() => setState(() => _overview = _loadOverview());
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       backgroundColor: bg,
       title: const Row(children: [
-        Icon(Icons.security, color: green), SizedBox(width: 10),
+        IkarBrandMark(size: 28), SizedBox(width: 10),
         Text('IKAR', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 2)),
         SizedBox(width: 8),
         Text('ASSISTANT', style: TextStyle(color: muted, fontSize: 11, letterSpacing: 1.2)),
       ]),
-      actions: [IconButton(
-        tooltip: 'Diagnostic',
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DiagnosticPage())),
-        icon: const Icon(Icons.monitor_heart_outlined),
-      )],
+      actions: [
+        IconButton(tooltip: 'Actualiser l’état', onPressed: _refresh, icon: const Icon(Icons.refresh)),
+        IconButton(
+          tooltip: 'Diagnostic',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DiagnosticPage())),
+          icon: const Icon(Icons.monitor_heart_outlined),
+        ),
+      ],
     ),
-    body: SafeArea(child: CustomScrollView(slivers: [
-      SliverPadding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), sliver: SliverToBoxAdapter(
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            gradient: const LinearGradient(colors: [Color(0xFF183D27), Color(0xFF102018)]),
-            border: Border.all(color: const Color(0xFF2C6942)),
+    body: SafeArea(child: RefreshIndicator(
+      onRefresh: () async => _refresh(),
+      child: CustomScrollView(slivers: [
+        SliverPadding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), sliver: SliverToBoxAdapter(
+          child: FutureBuilder<Map<String, dynamic>>(
+            future: _overview,
+            builder: (context, snapshot) {
+              final data = snapshot.data;
+              final firewall = data?['firewall'] as Map<String, dynamic>? ?? {};
+              final downloads = data?['downloads'] as Map<String, dynamic>? ?? {};
+              final storage = data?['storage'] as Map<String, dynamic>? ?? {};
+              final notifications = data?['notifications'] as Map<String, dynamic>? ?? {};
+              final startup = data?['startup'] as Map<String, dynamic>? ?? {};
+              final yara = data?['yara'] as Map<String, dynamic>? ?? {};
+              final issues = <String>[];
+              if (firewall['dnsFirewallRunning'] != true) issues.add('Pare-feu désactivé');
+              if (downloads['enabled'] != true) issues.add('Surveillance des téléchargements inactive');
+              if (notifications['accessEnabled'] != true) issues.add('Accès notifications désactivé');
+              if (storage['allFilesAccessGranted'] != true && storage['treeUriGranted'] != true) issues.add('Accès stockage limité');
+              if (yara['installed'] != true) issues.add('Base YARA non confirmée');
+              final startupErrors = (startup['bootFailureCount'] as num?)?.toInt() ?? 0;
+              if (startupErrors > 0) issues.add('$startupErrors erreur(s) au démarrage');
+              final failed = data == null || data.values.any((v) => v is Map && v.containsKey('_error'));
+              final healthy = !failed && startupErrors == 0;
+              final headline = snapshot.connectionState == ConnectionState.waiting
+                ? 'Vérification de la sécurité…'
+                : failed ? 'État partiellement indisponible'
+                : healthy && issues.isEmpty ? 'IKAR fonctionne correctement'
+                : healthy ? 'IKAR fonctionne — protections à vérifier'
+                : 'État de santé à vérifier';
+              return Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  gradient: const LinearGradient(colors: [Color(0xFF183D27), Color(0xFF102018)]),
+                  border: Border.all(color: const Color(0xFF2C6942)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('CENTRE DE SÉCURITÉ', style: TextStyle(color: green, fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Icon(failed ? Icons.warning_amber_rounded : issues.isEmpty ? Icons.verified_user : Icons.health_and_safety_outlined,
+                      color: failed ? Colors.orangeAccent : green, size: 25),
+                    const SizedBox(width: 9),
+                    Expanded(child: Text(headline, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
+                  ]),
+                  const SizedBox(height: 10),
+                  if (snapshot.connectionState == ConnectionState.waiting)
+                    const LinearProgressIndicator(minHeight: 3),
+                  if (snapshot.connectionState != ConnectionState.waiting) ...[
+                    Text(issues.isEmpty ? 'Aucune protection désactivée détectée parmi les états vérifiés.'
+                      : issues.join(' · '), style: const TextStyle(color: Color(0xFFC2D3C7), height: 1.4)),
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      _statusChip('Antivirus', yara['installed'] == true),
+                      _statusChip('Pare-feu', firewall['dnsFirewallRunning'] == true),
+                      _statusChip('Téléchargements', downloads['enabled'] == true),
+                      _statusChip('Notifications', notifications['accessEnabled'] == true),
+                      _statusChip('Stockage', storage['allFilesAccessGranted'] == true || storage['treeUriGranted'] == true),
+                    ]),
+                    if (failed) const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('Certaines informations Android n’ont pas pu être lues. Ouvre Diagnostic pour le détail.',
+                        style: TextStyle(color: Color(0xFFFFCC80), fontSize: 11)),
+                    ),
+                  ],
+                ]),
+              );
+            },
           ),
-          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('CENTRE DE SÉCURITÉ', style: TextStyle(color: green, fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.bold)),
-            SizedBox(height: 10),
-            Text('Commandes réelles des protections', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-            SizedBox(height: 8),
-            Text('Chaque module indique ses capacités et ses limites. Une protection n’est annoncée active qu’après confirmation Android.', style: TextStyle(color: Color(0xFFC2D3C7), height: 1.4)),
+        )),
+        SliverPadding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), sliver: SliverToBoxAdapter(
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Text('Modules de protection', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            Text('${modules.length} modules', style: const TextStyle(color: muted, fontSize: 12)),
           ]),
-        ),
-      )),
-      SliverPadding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), sliver: SliverToBoxAdapter(
-        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('Modules de protection', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          Text('${modules.length} modules', style: const TextStyle(color: muted, fontSize: 12)),
-        ]),
-      )),
-      SliverPadding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), sliver: SliverGrid(
-        delegate: SliverChildBuilderDelegate((context, index) {
-          final module = modules[index];
-          return ModuleCard(module: module, onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => module.title == 'Assistant IA'
-              ? const AssistantChatPage()
-              : ModulePage(module: module)),
-          ));
-        }, childCount: modules.length),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.05,
-        ),
-      )),
-    ])),
+        )),
+        SliverPadding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), sliver: SliverGrid(
+          delegate: SliverChildBuilderDelegate((context, index) {
+            final module = modules[index];
+            return ModuleCard(module: module, onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => module.title == 'Assistant IA'
+                ? const AssistantChatPage()
+                : ModulePage(module: module)),
+            ));
+          }, childCount: modules.length),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.88,
+          ),
+        )),
+      ]),
+    )),
     bottomNavigationBar: NavigationBar(
       backgroundColor: panel,
       indicatorColor: green.withValues(alpha: 0.18),
@@ -130,6 +224,30 @@ class DashboardPage extends StatelessWidget {
       },
     ),
   );
+
+  Widget _statusChip(String label, bool active) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(
+      color: active ? green.withValues(alpha: 0.13) : Colors.orange.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: active ? green.withValues(alpha: 0.45) : Colors.orangeAccent.withValues(alpha: 0.5)),
+    ),
+    child: Text('$label : ${active ? 'ACTIF' : 'INACTIF'}',
+      style: TextStyle(color: active ? green : Colors.orangeAccent, fontSize: 10, fontWeight: FontWeight.bold)),
+  );
+}
+
+class IkarBrandMark extends StatelessWidget {
+  const IkarBrandMark({super.key, this.size = 32});
+  final double size;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: size, height: size,
+    child: Stack(alignment: Alignment.center, children: [
+      Icon(Icons.shield, color: green, size: size),
+      Icon(Icons.bolt, color: bg, size: size * 0.48),
+    ]),
+  );
 }
 
 class ModuleCard extends StatelessWidget {
@@ -142,14 +260,22 @@ class ModuleCard extends StatelessWidget {
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF26352B))),
     child: InkWell(
       borderRadius: BorderRadius.circular(18), onTap: onTap,
-      child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(module.icon, color: green, size: 27), const Spacer(),
-        Text(module.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        const SizedBox(height: 5),
-        Text(module.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: muted, fontSize: 11)),
-        const SizedBox(height: 9),
-        Text(module.status.toUpperCase(), style: const TextStyle(color: green, fontSize: 9, fontWeight: FontWeight.w800)),
-      ])),
+      child: Padding(padding: const EdgeInsets.all(14), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.start,
+        children: [
+          Icon(module.icon, color: green, size: 27),
+          const SizedBox(height: 12),
+          Text(module.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          const SizedBox(height: 5),
+          Expanded(child: Text(module.description, maxLines: 3, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: muted, fontSize: 11, height: 1.3))),
+          const SizedBox(height: 7),
+          Text(module.status.toUpperCase(), maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: green, fontSize: 9, fontWeight: FontWeight.w800)),
+        ],
+      )),
     ),
   );
 }
@@ -412,6 +538,16 @@ class _ModulePageState extends State<ModulePage> {
     if (mounted) setState(() => message = 'Règle supprimée.');
   });
 
+  TableRow _firewallTableRow(String left, String right, {bool header = false}) => TableRow(
+    decoration: BoxDecoration(color: header ? const Color(0xFF183D27) : Colors.transparent),
+    children: [
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+        child: Text(left, style: TextStyle(color: header ? green : muted, fontWeight: header ? FontWeight.bold : FontWeight.normal))),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+        child: Text(right, textAlign: TextAlign.end, style: TextStyle(fontWeight: FontWeight.w700, color: header ? green : null))),
+    ],
+  );
+
   Widget _action(String label, IconData icon, VoidCallback? onPressed) => SizedBox(
     width: double.infinity,
     child: FilledButton.icon(
@@ -561,6 +697,23 @@ class _ModulePageState extends State<ModulePage> {
           _detail('Flux réellement évalués par le moteur', '${firewallDashboard?['evaluatedFlowCount'] ?? 0}'),
           _detail('Flux avec application identifiée', '${firewallDashboard?['uidAttributionCoveragePercent'] ?? 0}%'),
           _detail('Flux avec UID inconnu', '${firewallDashboard?['unknownOwnerFlowCount'] ?? 0}'),
+          const SizedBox(height: 12),
+          const Text('RÉSUMÉ DES ACTIONS DU PARE-FEU', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          Table(
+            border: TableBorder.all(color: const Color(0xFF314438), borderRadius: BorderRadius.circular(8)),
+            columnWidths: const {0: FlexColumnWidth(1.7), 1: FlexColumnWidth(1)},
+            children: [
+              _firewallTableRow('Contrôle', 'Résultat', header: true),
+              _firewallTableRow('Flux évalués', '${firewallDashboard?['evaluatedFlowCount'] ?? 0}'),
+              _firewallTableRow('Autorisés', '${firewallDashboard?['allowedFlowCount'] ?? 0}'),
+              _firewallTableRow('Bloqués', '${firewallDashboard?['blockedFlowCount'] ?? 0}'),
+              _firewallTableRow('Attribution UID', '${firewallDashboard?['uidAttributionCoveragePercent'] ?? 0}%'),
+              _firewallTableRow('DNS bloqués', '${firewall?['blockedCount'] ?? 0}'),
+              _firewallTableRow('DNS autorisés', '${firewall?['allowedCount'] ?? 0}'),
+              _firewallTableRow('Erreurs DNS', '${firewall?['errorCount'] ?? 0}'),
+            ],
+          ),
+          const SizedBox(height: 14),
           _detail('Connexions autorisées observées', '${firewallDashboard?['allowedFlowCount'] ?? 0}'),
           _detail('Connexions bloquées observées', '${firewallDashboard?['blockedFlowCount'] ?? 0}'),
           _notice('Une couverture UID inférieure à 100 % signifie que certaines connexions sont évaluées avec la politique générale et non avec une règle propre à leur application.'),
@@ -625,14 +778,26 @@ class _ModulePageState extends State<ModulePage> {
           const SizedBox(height: 12),
           const Text('CONSOMMATION PAR APPLICATION (24 H)', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           if (firewallDashboard?['usageStatsAvailable'] == true)
-            ...((firewallDashboard?['appUsage'] as List? ?? const []).take(12).map((raw) {
-              final item = Map<String, dynamic>.from(raw as Map);
-              return Card(color: panel, child: ListTile(
-                dense: true,
-                title: Text('${item['appName']}'),
-                subtitle: Text('Reçu ${_formatBytes(item['receivedBytes'])} · Envoyé ${_formatBytes(item['sentBytes'])}'),
-              ));
-            }))
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columnSpacing: 18,
+                headingRowColor: WidgetStateProperty.all(const Color(0xFF183D27)),
+                columns: const [
+                  DataColumn(label: Text('Application')),
+                  DataColumn(label: Text('Reçu')),
+                  DataColumn(label: Text('Envoyé')),
+                ],
+                rows: ((firewallDashboard?['appUsage'] as List? ?? const []).take(20).map((raw) {
+                  final item = Map<String, dynamic>.from(raw as Map);
+                  return DataRow(cells: [
+                    DataCell(SizedBox(width: 135, child: Text('${item['appName'] ?? 'Application'}', overflow: TextOverflow.ellipsis))),
+                    DataCell(Text(_formatBytes(item['receivedBytes']))),
+                    DataCell(Text(_formatBytes(item['sentBytes']))),
+                  ]);
+                })).toList(),
+              ),
+            )
           else
             _notice('Les volumes par application seront visibles après autorisation Android.'),
           const SizedBox(height: 12),
@@ -682,6 +847,16 @@ class _ModulePageState extends State<ModulePage> {
           _detail('Notifications retirées', '${notificationStatus?['notificationsRemoved'] ?? 0}'),
           _detail('Notifications actuellement visibles', '${notificationStatus?['activeNotifications'] ?? 0}'),
           _detail('Événements sensibles repérés', '${notificationStatus?['sensitiveCount'] ?? 0}'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Lire les notifications à voix haute'),
+            subtitle: const Text('Lecture locale en français. Le contenu des alertes de banque et des codes de vérification reste masqué. Aucune notification n’est enregistrée ou envoyée.'),
+            value: notificationStatus?['readNotificationsAloud'] == true,
+            onChanged: (enabled) => _run(() async {
+              final result = await callNative('setNotificationReadAloud', {'enabled': enabled});
+              if (mounted) setState(() => notificationStatus = result);
+            }),
+          ),
           _action('Autoriser la lecture des notifications des applications', Icons.notifications_active, () => _run(() async {
             await callNative('openNotificationAccessSettings');
             if (mounted) setState(() => message = 'Dans Accès aux notifications, active IKAR. Cette autorisation permet de recevoir les événements et de lire leur contenu pour analyse locale.');

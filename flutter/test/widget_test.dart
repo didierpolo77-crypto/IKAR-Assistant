@@ -10,7 +10,7 @@ void main() {
 
     expect(find.text('IKAR'), findsOneWidget);
     expect(find.text('Modules de protection'), findsOneWidget);
-    expect(find.text('Commandes réelles des protections'), findsOneWidget);
+    expect(find.text('CENTRE DE SÉCURITÉ'), findsOneWidget);
     expect(find.text('Antivirus local'), findsOneWidget);
     expect(find.text('SURVEILLANCE EN ARRIÈRE-PLAN'), findsOneWidget);
 
@@ -133,13 +133,20 @@ void main() {
 
     final antivirusCard = find.text('Antivirus local');
     await tester.ensureVisible(antivirusCard);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(antivirusCard);
-    await tester.pumpAndSettle();
+    // Let the route transition finish without waiting on unrelated repeating animations.
+    await tester.pump(const Duration(milliseconds: 700));
 
     expect(find.text('SHA-256, YARA et contrôle des APK installés'), findsOneWidget);
     expect(find.textContaining('APK installés'), findsWidgets);
-    expect(find.text('Analyser un fichier choisi'), findsOneWidget);
+    final manualScanAction = find.text('Analyser un fichier choisi');
+    await tester.scrollUntilVisible(
+      manualScanAction,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(manualScanAction, findsOneWidget);
     expect(find.text('Analyser les applications installées'), findsOneWidget);
     expect(find.textContaining('doivent être vérifiés'), findsOneWidget);
   });
