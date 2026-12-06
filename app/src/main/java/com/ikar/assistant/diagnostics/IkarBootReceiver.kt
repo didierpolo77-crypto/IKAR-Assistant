@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.ikar.assistant.security.AbuseChCredentialBridge
 import com.ikar.assistant.security.FolderAuditScheduler
 import com.ikar.assistant.security.InstalledAppScanScheduler
 import com.ikar.assistant.security.MalwareBazaarStore
@@ -35,21 +36,11 @@ class IkarBootReceiver : BroadcastReceiver() {
         }
         scheduleStep(app, "folder_audit") { FolderAuditScheduler.enable(app) }
         scheduleStep(app, "yara_forge_schedule") { YaraForgeRulesScheduler.enable(app) }
-        scheduleStep(app, "malwarebazaar_schedule") { MalwareBazaarSyncScheduler.enable(app) }
-        scheduleStep(app, "malwarebazaar_update") {
-            if (MalwareBazaarStore.hasAuthKey(app)) MalwareBazaarSyncScheduler.updateNow(app)
-        }
-        scheduleStep(app, "urlhaus_schedule_and_update") {
-            if (ThreatIntelStore.hasAuthKey(app)) {
-                ThreatIntelScheduler.enable(app)
-                ThreatIntelScheduler.updateNow(app)
-            }
-        }
-        scheduleStep(app, "threatfox_schedule_and_update") {
-            if (ThreatFoxStore.hasKey(app)) {
-                ThreatFoxScheduler.enable(app)
-                ThreatFoxScheduler.updateNow(app)
-            }
+        scheduleStep(app, "yara_forge_update") { YaraForgeRulesScheduler.updateNow(app) }
+        scheduleStep(app, "abusech_credentials_and_updates") {
+            // Reuse any existing encrypted Auth-Key from older IKAR versions.
+            // If none exists, YARA still updates; abuse.ch feeds report the real requirement.
+            AbuseChCredentialBridge.updateAll(app)
         }
     }
 

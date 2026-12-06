@@ -1,0 +1,115 @@
+name: IKAR Android ARMv7 build
+
+on:
+  pull_request:
+    branches: [main, fix/threat-intel-key-save-diagnostics]
+  push:
+    branches:
+      - main
+      - feature/firebase-anonymous-auth
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # Firebase Web API keys are public client identifiers; the value is supplied from the Firebase project configuration.
+      FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY || 'AIzaSyA1stVNv5xwq0VIIN77zhWzFbSvbPBKaFU' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Firebase API key configuration
+        run: |
+          if [ -z "$FIREBASE_WEB_API_KEY" ]; then
+            echo "::error::Add the repository secret FIREBASE_WEB_API_KEY before building the Firebase-authenticated APK."
+            exit 1
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+
+      - name: Configure preinstalled Android SDK
+        run: |
+          test -d "$ANDROID_HOME/cmdline-tools"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang cmake ninja-build perl python3 curl zip unzip git
+
+      - name: Install Android NDK and CMake
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          "$SDKMANAGER" "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Build ARMv7 OpenSSL and libyara
+        run: bash scripts/build-libyara-android-armv7.sh
+
+      - name: Build IKAR-patched Hev tunnel AAR
+        run: bash scripts/fetch-hev-socks5-tunnel.sh
+
+      - name: Resolve Flutter dependencies
+        working-directory: flutter
+        run: flutter pub get
+
+      - name: Run Flutter tests
+        working-directory: flutter
+        run: flutter test
+
+      - name: Configure Flutter SDK for Android Gradle
+        run: |
+          test -n "$FLUTTER_ROOT"
+          test -d "$FLUTTER_ROOT/packages/flutter_tools/gradle"
+          printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > local.properties
+
+      - name: Set up Gradle 8.13 (compatible with pinned Flutter 3.38.5)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Run Android unit tests and build release APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Upload release APK for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: ikar-android-armv7-release
+          path: app/build/outputs/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify ARMv7 APK native libraries
+        run: |
+          APK="$(find app/build/outputs -type f -name '*release*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::No release APK found under app/build/outputs."
+            find app/build/outputs -maxdepth 5 -type f -print || true
+            exit 1
+          fi
+          test -s "$APK"
+          echo "Verifying APK: $APK"
+          echo "Native libraries packaged in APK:"
+          unzip -Z1 "$APK" | grep -E '(^|/)lib/armeabi-v7a/.*\.so' || true
+          unzip -Z1 "$APK" | grep -q 'lib/armeabi-v7a/libikar_yara.so'
+          unzip -Z1 "$APK" | grep -q 'lib/armeabi-v7a/libhev-socks5-tunnel.so'

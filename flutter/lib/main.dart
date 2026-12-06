@@ -938,22 +938,13 @@ class DiagnosticPage extends StatelessWidget {
           _row('Empreintes SHA-256 locales', '${threatIntel['malwareBazaarCount'] ?? 0}'),
           _row('Clé API', threatIntel['malwareBazaarKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
           Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['malwareBazaarStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
-          FilledButton.icon(onPressed: () => _configureKey(context, 'saveMalwareBazaarAuthKey', 'Clé API MalwareBazaar'), icon: const Icon(Icons.key), label: const Text('Configurer la clé MalwareBazaar')),
-          FilledButton.icon(onPressed: () async {
-            await native.invokeMethod('updateMalwareBazaarNow');
-            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation MalwareBazaar programmée.')));
-          }, icon: const Icon(Icons.sync), label: const Text('Synchroniser MalwareBazaar')),
+          FilledButton.icon(onPressed: () => _configureKey(context, 'saveAbuseChAuthKey', 'Clé commune abuse.ch'), icon: const Icon(Icons.key), label: const Text('Enregistrer la clé abuse.ch (une seule fois)')),
           const SizedBox(height: 16),
           const Text('BASE URLHAUS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('URLs malveillantes locales', '${threatIntel['urlhausUrlCount'] ?? 0}'),
           _row('Empreintes de payload SHA-256', '${threatIntel['urlhausHashCount'] ?? 0}'),
           _row('Clé API', threatIntel['urlhausKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
           Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['urlhausStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
-          FilledButton.icon(onPressed: () => _configureKey(context, 'saveUrlhausAuthKey', 'Clé API URLhaus'), icon: const Icon(Icons.key), label: const Text('Configurer la clé URLhaus')),
-          FilledButton.icon(onPressed: () async {
-            await native.invokeMethod('updateUrlhausNow');
-            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation URLhaus programmée.')));
-          }, icon: const Icon(Icons.sync), label: const Text('Synchroniser URLhaus')),
           const SizedBox(height: 16),
           const Text('BASE LOCALE THREATFOX — IOC', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Indicateurs conservés', '${threatIntel['threatFoxCount'] ?? 0}'),
@@ -961,11 +952,16 @@ class DiagnosticPage extends StatelessWidget {
           _row('Clé API', threatIntel['threatFoxKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
           Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['threatFoxStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
           const Text('ThreatFox conserve les métadonnées IOC séparément de MalwareBazaar et URLhaus. La base locale garde les anciennes entrées, mais les indicateurs sont considérés expirés après six mois.', style: TextStyle(color: muted, height: 1.3)),
-          FilledButton.icon(onPressed: () => _configureKey(context, 'saveThreatFoxAuthKey', 'Clé API ThreatFox'), icon: const Icon(Icons.key), label: const Text('Configurer la clé ThreatFox')),
+          const SizedBox(height: 16),
+          const Text('ACTUALISATION GLOBALE DES BASES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          const Text("IKAR réutilise automatiquement la clé abuse.ch déjà enregistrée : aucune nouvelle saisie à chaque mise à jour. YARA Forge se met à jour sans clé. Les trois flux abuse.ch sont synchronisés en arrière-plan dès qu’une clé est déjà disponible.", style: TextStyle(color: muted, height: 1.3)),
           FilledButton.icon(onPressed: () async {
-            await native.invokeMethod('updateThreatFoxNow');
-            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation ThreatFox programmée.')));
-          }, icon: const Icon(Icons.sync), label: const Text('Synchroniser ThreatFox')),
+            final result = await native.invokeMethod<Map>('updateAllThreatDatabasesNow');
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+              result?['message']?.toString() ?? 'Actualisations programmées.'
+            )));
+          }, icon: const Icon(Icons.sync), label: const Text('Actualiser les quatre bases')),
           const SizedBox(height: 16),
           const Text('FONCTIONNEMENT EN ARRIÈRE-PLAN', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Optimisation batterie', runtime['batteryOptimizationExempt'] == true ? 'IKAR exempté' : 'Optimisation Android active'),
@@ -1049,81 +1045,6 @@ class DiagnosticPage extends StatelessWidget {
   );
 }
 
-class ApiTokenSettingsPage extends StatefulWidget {
-  const ApiTokenSettingsPage({super.key});
-
-  @override
-  State<ApiTokenSettingsPage> createState() => _ApiTokenSettingsPageState();
-}
-
-class _ApiTokenSettingsPageState extends State<ApiTokenSettingsPage> {
-  final TextEditingController _tokenController = TextEditingController();
-  bool _saving = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _tokenController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final token = _tokenController.text.trim();
-    if (token.isEmpty || _saving) return;
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await callNative('saveAiApiToken', {'token': token});
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Connexion au modèle IA')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Icon(Icons.key, color: green, size: 42),
-          const SizedBox(height: 16),
-          const Text('Jeton API IKAR', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          const Text('Saisis le jeton Bearer IKAR_API_TOKEN défini dans les variables de Vercel. Ce jeton est enregistré dans le stockage sécurisé Android.',
-            style: TextStyle(color: muted, height: 1.4)),
-          const SizedBox(height: 8),
-          const Text('Important : ne saisis pas HF_TOKEN ici. La clé Hugging Face doit rester uniquement dans les variables secrètes de Vercel ; IKAR l’utilise côté serveur.',
-            style: TextStyle(color: Color(0xFFFFD18A), height: 1.4, fontSize: 12)),
-          const SizedBox(height: 18),
-          TextField(controller: _tokenController, obscureText: true, autocorrect: false,
-            enableSuggestions: false, enabled: !_saving,
-            decoration: const InputDecoration(labelText: 'Jeton API IKAR', border: OutlineInputBorder())),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Colors.redAccent)),
-          ],
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: _saving ? null : _save,
-            icon: _saving
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.save),
-            label: Text(_saving ? 'Enregistrement…' : 'Enregistrer le jeton')),
-        ],
-      ),
-    ),
-  );
-}
-
 class AssistantChatPage extends StatefulWidget {
   const AssistantChatPage({super.key});
   @override
@@ -1137,7 +1058,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
   bool _busy = false;
   bool _onlineConfigured = false;
   bool _testingConnection = false;
-  String _selectedProvider = 'huggingface';
+  String _selectedProvider = 'gemini';
   bool _savingProvider = false;
 
   @override
@@ -1200,18 +1121,6 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
     } finally {
       if (mounted) setState(() => _testingConnection = false);
     }
-  }
-
-  Future<void> _configureApiToken() async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const ApiTokenSettingsPage()),
-    );
-    if (!mounted || saved != true) return;
-    await _loadAiStatus();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Jeton enregistré dans le stockage chiffré Android.')),
-    );
   }
 
   Future<void> _executeAgentAction(Map<String, dynamic> action) async {
@@ -1300,8 +1209,8 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
       title: const Text('Assistant IKAR'),
       actions: [
         IconButton(
-          tooltip: _onlineConfigured ? 'Modèle IA en ligne configuré' : 'Configurer le modèle IA',
-          onPressed: _configureApiToken,
+          tooltip: _onlineConfigured ? 'Modèle IA en ligne configuré' : 'Tester la connexion IA',
+          onPressed: _testingConnection ? null : _testConnection,
           icon: Icon(_onlineConfigured ? Icons.cloud_done : Icons.cloud_off, color: _onlineConfigured ? green : muted),
         ),
       ],
@@ -1317,7 +1226,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
             Text(
               _onlineConfigured
                 ? 'Connexion IA configurée via Vercel. Fournisseur sélectionné : ${_selectedProvider == 'gemini' ? 'Gemini Flash' : 'Hugging Face'}. En cas de panne, IKAR utilise son moteur local.'
-                : 'Mode hors connexion actif. Configure le jeton IKAR puis choisis ton fournisseur IA.',
+                : 'Authentification automatique Firebase en attente de configuration dans la compilation. Gemini Flash sera utilisé dès que le service sera disponible.',
               style: const TextStyle(color: muted, fontSize: 12),
             ),
             const SizedBox(height: 10),
