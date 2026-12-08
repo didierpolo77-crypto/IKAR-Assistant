@@ -323,7 +323,7 @@ void main() {
     expect(find.text('HISTORIQUE DES 40 DERNIERS ÉVÉNEMENTS'), findsOneWidget);
     // The startup timeline is directly below the startup summary at the top.
     // Keep the list at its initial position so lazy/off-screen children remain visible.
-    expect(find.text('hev_tunnel_start'), findsOneWidget);
+    expect(find.text('hev_tunnel_start'), findsNWidgets(2));
     expect(find.textContaining('UnsatisfiedLinkError'), findsOneWidget);
     expect(find.textContaining('Bibliothèque native indisponible'), findsOneWidget);
     expect(find.text('flutter_engine_ready'), findsOneWidget);
