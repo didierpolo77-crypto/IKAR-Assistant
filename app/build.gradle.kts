@@ -42,22 +42,30 @@ android {
         }
     }
 
+    val releaseSigningConfigured =
+        !releaseStorePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+    val releaseTaskRequested = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+
+    // Debug/unit-test jobs must not need the private release keystore. A release
+    // task still fails closed when signing credentials are missing.
+    if (releaseTaskRequested && !releaseSigningConfigured) {
+        throw GradleException(
+            "Release signing is not configured. Add ANDROID_KEYSTORE_PATH, " +
+                "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+        )
+    }
+
     signingConfigs {
-        create("release") {
-            if (releaseStorePath.isNullOrBlank() ||
-                releaseStorePassword.isNullOrBlank() ||
-                releaseKeyAlias.isNullOrBlank() ||
-                releaseKeyPassword.isNullOrBlank()
-            ) {
-                throw GradleException(
-                    "Release signing is not configured. Add ANDROID_KEYSTORE_PATH, " +
-                        "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
-                )
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(requireNotNull(releaseStorePath))
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
             }
-            storeFile = file(releaseStorePath)
-            storePassword = releaseStorePassword
-            keyAlias = releaseKeyAlias
-            keyPassword = releaseKeyPassword
         }
     }
 
@@ -72,7 +80,9 @@ android {
             isMinifyEnabled = false
             // No resource shrinking until R8 code shrinking is deliberately enabled.
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

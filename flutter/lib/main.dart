@@ -1085,6 +1085,45 @@ class DiagnosticPage extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Text('${startup['lastBootFailureType'] ?? ''} — ${startup['lastBootFailureMessage'] ?? ''}', style: const TextStyle(color: muted, height: 1.3)),
           ),
+          const SizedBox(height: 12),
+          const Text('HISTORIQUE DES 40 DERNIERS ÉVÉNEMENTS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          ...((startup['recentEvents'] as List? ?? const [])
+              .whereType<Map>()
+              .toList()
+              .reversed
+              .map((rawEvent) {
+            final event = Map<String, dynamic>.from(rawEvent);
+            final succeeded = event['success'] == true;
+            final timestamp = (event['at'] as num?)?.toInt() ?? 0;
+            final date = timestamp > 0
+                ? DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal().toString()
+                : 'Date inconnue';
+            final step = event['step']?.toString() ?? 'Étape inconnue';
+            final errorType = event['errorType']?.toString() ?? '';
+            final message = event['message']?.toString() ?? '';
+            return Card(
+              color: panel,
+              child: ListTile(
+                leading: Icon(
+                  succeeded ? Icons.check_circle_outline : Icons.error_outline,
+                  color: succeeded ? green : Colors.orangeAccent,
+                ),
+                title: Text(step),
+                subtitle: Text([
+                  succeeded ? 'Étape terminée' : 'Échec détecté',
+                  date,
+                  if (!succeeded && errorType.isNotEmpty) errorType,
+                  if (!succeeded && message.isNotEmpty) message,
+                ].join(' · ')),
+                isThreeLine: !succeeded || message.isNotEmpty,
+              ),
+            );
+          })),
+          if ((startup['recentEvents'] as List? ?? const []).isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('Aucun événement de démarrage enregistré pour le moment.', style: TextStyle(color: muted)),
+            ),
           const SizedBox(height: 16),
           const Text('APPAREIL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Android API', '${device['androidSdk']}'),
