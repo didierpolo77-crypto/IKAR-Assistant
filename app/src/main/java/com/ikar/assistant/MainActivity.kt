@@ -27,6 +27,7 @@ import com.ikar.assistant.security.AntivirusScanHistory
 import com.ikar.assistant.security.FileQuarantineStore
 import com.ikar.assistant.security.FileScanner
 import com.ikar.assistant.security.FirewallTelemetryStore
+import com.ikar.assistant.security.DeviceTelemetryScheduler
 import com.ikar.assistant.security.HevNativeFlowCallback
 import com.ikar.assistant.security.HevSocks5TunnelBridge
 import com.ikar.assistant.security.FolderAuditScheduler
@@ -88,6 +89,10 @@ class MainActivity : FlutterActivity() {
             InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
         }
         startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
+        startupStep("base44_telemetry_schedule") {
+            DeviceTelemetryScheduler.enable(this)
+            DeviceTelemetryScheduler.syncNow(this)
+        }
         startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
         startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
         startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
@@ -290,6 +295,19 @@ class MainActivity : FlutterActivity() {
                     else { saveProtectionSettings(settings); respond(result, protectionSettings()) }
                 }
                 "getDeviceInfo" -> respond(result, deviceInfo())
+                "syncDeviceTelemetry" -> {
+                    DeviceTelemetryScheduler.syncNow(this)
+                    respond(result, mapOf("queued" to true, "intervalMinutes" to 15))
+                }
+                "getBase44TelemetryStatus" -> {
+                    val prefs = getSharedPreferences("ikar_base44_telemetry", MODE_PRIVATE)
+                    respond(result, mapOf(
+                        "lastSuccessAt" to prefs.getLong("last_success_at", 0L),
+                        "lastAttemptAt" to prefs.getLong("last_attempt_at", 0L),
+                        "status" to (prefs.getString("last_status", "Pas encore synchronisé.") ?: "Pas encore synchronisé."),
+                        "deviceId" to (prefs.getString("last_device_id", "") ?: "")
+                    ))
+                }
                 "executeAgentAction" -> {
                     val actionId = call.argument<String>("actionId")?.trim()?.lowercase().orEmpty()
                     val confirmed = call.argument<Boolean>("confirmed") == true
