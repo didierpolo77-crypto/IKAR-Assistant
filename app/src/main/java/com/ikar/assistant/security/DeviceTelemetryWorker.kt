@@ -219,6 +219,8 @@ private object DeviceTelemetryCollector {
         isoTime((yara["updatedAt"] as? Number)?.toLong() ?: 0L)?.let { device.put("yara_last_sync_at", it) }
         isoTime(runCatching { ThreatIntelStore.lastUpdatedAt(context) }.getOrDefault(0L))
             ?.let { device.put("urlhaus_last_sync_at", it) }
+        isoTime(runCatching { ThreatFoxStore.lastSync(context) }.getOrDefault(0L))
+            ?.let { device.put("threatfox_last_sync_at", it) }
         isoTime(runCatching { MalwareBazaarIntelStore.lastSuccessfulSync(context) }.getOrDefault(0L))
             ?.let { device.put("malwarebazaar_last_sync_at", it) }
         val failureAt = startupPrefs.getLong("last_failure_at", 0L)
