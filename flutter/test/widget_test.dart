@@ -321,10 +321,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('HISTORIQUE DES 40 DERNIERS ÉVÉNEMENTS'), findsOneWidget);
-    // DiagnosticPage uses one primary ListView. Drag it directly instead
-    // of passing a broad Scrollable finder that can match nested scrollables.
-    await tester.drag(find.byType(ListView).last, const Offset(0, -520));
-    await tester.pumpAndSettle();
+    // The startup timeline is directly below the startup summary at the top.
+    // Keep the list at its initial position so lazy/off-screen children remain visible.
     expect(find.text('hev_tunnel_start'), findsOneWidget);
     expect(find.textContaining('UnsatisfiedLinkError'), findsOneWidget);
     expect(find.textContaining('Bibliothèque native indisponible'), findsOneWidget);
