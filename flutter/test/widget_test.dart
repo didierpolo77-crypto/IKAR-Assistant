@@ -274,4 +274,62 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+
+  testWidgets('diagnostic displays recent startup events and failure details', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getDeviceInfo':
+          return {'ok': true, 'data': {'androidSdk': 34, 'appVersion': '0.70.0', 'supportedAbis': ['armeabi-v7a']}};
+        case 'getSecurityCapabilities':
+          return {'ok': true, 'data': {'yaraNativeAvailable': true, 'yaraRuleFiles': 1}};
+        case 'getYaraDatabaseStatus':
+          return {'ok': true, 'data': {'installed': true, 'version': 'test', 'ruleFilesOnDisk': 1, 'validatedRuleFiles': 1, 'signatureCount': 10, 'expandedBytes': 1024, 'sha256': 'a' * 64, 'status': 'OK'}};
+        case 'getFirewallStatus':
+          return {'ok': true, 'data': {'dnsFirewallRunning': false}};
+        case 'getDownloadMonitoringStatus':
+          return {'ok': true, 'data': {'enabled': false}};
+        case 'getStorageAccessStatus':
+          return {'ok': true, 'data': {'allFilesAccessGranted': false, 'treeUriGranted': false}};
+        case 'getThreatIntelStatus':
+          return {'ok': true, 'data': {'malwareBazaarCount': 0, 'urlhausUrlCount': 0, 'urlhausHashCount': 0, 'threatFoxCount': 0, 'threatFoxActiveCount': 0}};
+        case 'getRuntimeAccessStatus':
+          return {'ok': true, 'data': {'batteryOptimizationExempt': false, 'powerSaveMode': false, 'postNotificationsGranted': false, 'notificationListenerEnabled': false}};
+        case 'getStartupDiagnostics':
+          return {'ok': true, 'data': {
+            'lastSuccessfulStep': 'flutter_engine_ready',
+            'lastFailedStep': 'hev_tunnel_start',
+            'lastFailureType': 'UnsatisfiedLinkError',
+            'lastFailureMessage': 'Bibliothèque native indisponible',
+            'failureCount': 1,
+            'bootFailureCount': 0,
+            'recentEvents': [
+              {'step': 'flutter_engine_ready', 'success': true, 'at': 1796745600000, 'errorType': '', 'message': ''},
+              {'step': 'hev_tunnel_start', 'success': false, 'at': 1796745660000, 'errorType': 'UnsatisfiedLinkError', 'message': 'Bibliothèque native indisponible'},
+            ],
+          }};
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const IkarApp());
+    await tester.tap(find.byTooltip('Diagnostic'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('HISTORIQUE DES 40 DERNIERS ÉVÉNEMENTS'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('hev_tunnel_start'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('hev_tunnel_start'), findsOneWidget);
+    expect(find.textContaining('UnsatisfiedLinkError'), findsOneWidget);
+    expect(find.textContaining('Bibliothèque native indisponible'), findsOneWidget);
+    expect(find.text('flutter_engine_ready'), findsOneWidget);
+  });
+
 }
