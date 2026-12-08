@@ -116,6 +116,7 @@ class MainActivity : FlutterActivity() {
                 .putString("last_successful_step", name)
                 .putLong("last_success_at", System.currentTimeMillis())
                 .apply()
+            appendStartupEvent(name, true, null)
         } catch (error: Exception) {
             recordStartupFailure(name, error)
         } catch (error: LinkageError) {
@@ -126,6 +127,7 @@ class MainActivity : FlutterActivity() {
 
     private fun recordStartupFailure(name: String, error: Throwable) {
         Log.e("IKAR_STARTUP", "Startup step failed: $name", error)
+        appendStartupEvent(name, false, error)
         runCatching {
             val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
             prefs.edit()
@@ -136,6 +138,32 @@ class MainActivity : FlutterActivity() {
                 .putInt("failure_count", prefs.getInt("failure_count", 0) + 1)
                 .apply()
         }.onFailure { Log.e("IKAR_STARTUP", "Unable to persist startup diagnostics", it) }
+    }
+
+    /** Keep a bounded, local-only timeline so intermittent startup failures are diagnosable. */
+    private fun appendStartupEvent(step: String, success: Boolean, error: Throwable?) {
+        runCatching {
+            val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
+            val events = runCatching {
+                JSONArray(prefs.getString("recent_events", "[]") ?: "[]")
+            }.getOrDefault(JSONArray())
+            val event = JSONObject().apply {
+                put("step", step)
+                put("success", success)
+                put("at", System.currentTimeMillis())
+                if (error != null) {
+                    put("errorType", error.javaClass.simpleName)
+                    put("message", error.message?.take(300) ?: "Erreur sans détail")
+                }
+            }
+            events.put(event)
+            val bounded = JSONArray()
+            val first = (events.length() - 40).coerceAtLeast(0)
+            for (index in first until events.length()) {
+                events.optJSONObject(index)?.let(bounded::put)
+            }
+            prefs.edit().putString("recent_events", bounded.toString()).apply()
+        }.onFailure { Log.e("IKAR_STARTUP", "Unable to append startup event", it) }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -313,7 +341,21 @@ class MainActivity : FlutterActivity() {
                         "lastBootFailureType" to (prefs.getString("last_boot_failure_type", "") ?: ""),
                         "lastBootFailureMessage" to (prefs.getString("last_boot_failure_message", "") ?: ""),
                         "lastBootFailureAt" to prefs.getLong("last_boot_failure_at", 0L),
-                        "bootFailureCount" to prefs.getInt("boot_failure_count", 0)
+                        "bootFailureCount" to prefs.getInt("boot_failure_count", 0),
+                        "recentEvents" to runCatching {
+                            val events = JSONArray(prefs.getString("recent_events", "[]") ?: "[]")
+                            (0 until events.length()).mapNotNull { index ->
+                                events.optJSONObject(index)?.let { event ->
+                                    mapOf(
+                                        "step" to event.optString("step"),
+                                        "success" to event.optBoolean("success"),
+                                        "at" to event.optLong("at"),
+                                        "errorType" to event.optString("errorType"),
+                                        "message" to event.optString("message")
+                                    )
+                                }
+                            }
+                        }.getOrDefault(emptyList<Map<String, Any>>())
                     ))
                 }
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
