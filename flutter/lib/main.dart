@@ -171,6 +171,30 @@ class _DashboardPageState extends State<DashboardPage> {
                       _statusChip('Notifications', notifications['accessEnabled'] == true),
                       _statusChip('Stockage', storage['allFilesAccessGranted'] == true || storage['treeUriGranted'] == true),
                     ]),
+                    const SizedBox(height: 14),
+                    const Text('RÉSUMÉ DES PROTECTIONS', style: TextStyle(
+                      color: green, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.1,
+                    )),
+                    const SizedBox(height: 6),
+                    Table(
+                      border: TableBorder.all(color: const Color(0xFF31513B), borderRadius: BorderRadius.circular(8)),
+                      columnWidths: const {0: FlexColumnWidth(1.2), 1: FlexColumnWidth(1)},
+                      children: [
+                        const TableRow(
+                          decoration: BoxDecoration(color: Color(0xFF183D27)),
+                          children: [
+                            Padding(padding: EdgeInsets.all(8), child: Text('Protection', style: TextStyle(color: green, fontWeight: FontWeight.bold))),
+                            Padding(padding: EdgeInsets.all(8), child: Text('État constaté', style: TextStyle(color: green, fontWeight: FontWeight.bold))),
+                          ],
+                        ),
+                        _summaryRow('Antivirus YARA', yara['installed'] == true ? 'Base installée' : 'Non confirmée'),
+                        _summaryRow('Pare-feu réseau', firewall['dnsFirewallRunning'] == true ? 'Actif' : 'Arrêté'),
+                        _summaryRow('Téléchargements', downloads['enabled'] == true ? 'Surveillance active' : 'Inactive'),
+                        _summaryRow('Notifications', notifications['accessEnabled'] == true ? 'Accès autorisé' : 'Accès désactivé'),
+                        _summaryRow('Stockage partagé', storage['allFilesAccessGranted'] == true ? 'Accès étendu' : storage['treeUriGranted'] == true ? 'Dossier autorisé' : 'Accès limité'),
+                        _summaryRow('Diagnostic IKAR', failed ? 'Partiel' : startupErrors == 0 ? 'Aucune erreur signalée' : '$startupErrors erreur(s)'),
+                      ],
+                    ),
                     if (failed) const Padding(
                       padding: EdgeInsets.only(top: 8),
                       child: Text('Certaines informations Android n’ont pas pu être lues. Ouvre Diagnostic pour le détail.',
@@ -224,6 +248,14 @@ class _DashboardPageState extends State<DashboardPage> {
       },
     ),
   );
+
+  TableRow _summaryRow(String label, String value) => TableRow(children: [
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      child: Text(label, style: const TextStyle(color: Color(0xFFC2D3C7), fontSize: 11))),
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      child: Text(value, textAlign: TextAlign.end,
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
+  ]);
 
   Widget _statusChip(String label, bool active) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
