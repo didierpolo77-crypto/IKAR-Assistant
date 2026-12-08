@@ -99,22 +99,23 @@ android {
     }
 
     ndkVersion = "27.2.12479018"
-}
 
-// Require credentials only when a release APK/AAB is actually requested.
-// This keeps testDebugUnitTest and assembleDebug usable in CI without signing secrets.
-gradle.taskGraph.whenReady {
-    val releasePackagingRequested = allTasks.any { task ->
-        task.name.contains("Release", ignoreCase = true) &&
-            (task.name.startsWith("assemble") ||
-             task.name.startsWith("bundle") ||
-             task.name.startsWith("package"))
-    }
-    if (releasePackagingRequested && !releaseSigningConfigured) {
-        throw GradleException(
-            "Release signing is not configured. Add ANDROID_KEYSTORE_PATH, " +
-                "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
-        )
+    // Require credentials only when a release APK/AAB is actually requested.
+    // Keep this callback inside the Android DSL scope so it can read the
+    // releaseSigningConfigured value declared above.
+    gradle.taskGraph.whenReady {
+        val releasePackagingRequested = allTasks.any { task ->
+            task.name.contains("Release", ignoreCase = true) &&
+                (task.name.startsWith("assemble") ||
+                 task.name.startsWith("bundle") ||
+                 task.name.startsWith("package"))
+        }
+        if (releasePackagingRequested && !releaseSigningConfigured) {
+            throw GradleException(
+                "Release signing is not configured. Add ANDROID_KEYSTORE_PATH, " +
+                    "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+            )
+        }
     }
 }
 
