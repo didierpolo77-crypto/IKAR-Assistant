@@ -9,6 +9,7 @@ on:
       - feature/ikar-post-build-hardening
       - feature/ikar-security-dashboard-firewall
       - feature/ikar-threat-intel-sync-hardening
+      - feature/ikar-apk-signing
   push:
     branches:
       - main
