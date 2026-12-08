@@ -321,11 +321,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('HISTORIQUE DES 40 DERNIERS ÉVÉNEMENTS'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('hev_tunnel_start'),
-      240,
-      scrollable: find.byType(Scrollable).first,
-    );
+    // DiagnosticPage uses one primary ListView. Drag it directly instead
+    // of passing a broad Scrollable finder that can match nested scrollables.
+    await tester.drag(find.byType(ListView).last, const Offset(0, -520));
+    await tester.pumpAndSettle();
     expect(find.text('hev_tunnel_start'), findsOneWidget);
     expect(find.textContaining('UnsatisfiedLinkError'), findsOneWidget);
     expect(find.textContaining('Bibliothèque native indisponible'), findsOneWidget);
