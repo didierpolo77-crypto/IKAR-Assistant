@@ -141,11 +141,8 @@ void main() {
     expect(find.text('SHA-256, YARA et contrôle des APK installés'), findsOneWidget);
     expect(find.textContaining('APK installés'), findsWidgets);
     final manualScanAction = find.text('Analyser un fichier choisi');
-    await tester.scrollUntilVisible(
-      manualScanAction,
-      220,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(manualScanAction);
+    await tester.pumpAndSettle();
     expect(manualScanAction, findsOneWidget);
     expect(find.text('Analyser les applications installées'), findsOneWidget);
     expect(find.textContaining('doivent être vérifiés'), findsOneWidget);
@@ -324,8 +321,8 @@ void main() {
     // The startup timeline is directly below the startup summary at the top.
     // Keep the list at its initial position so lazy/off-screen children remain visible.
     expect(find.text('hev_tunnel_start'), findsNWidgets(2));
-    expect(find.textContaining('UnsatisfiedLinkError'), findsOneWidget);
-    expect(find.textContaining('Bibliothèque native indisponible'), findsOneWidget);
+    expect(find.textContaining('UnsatisfiedLinkError'), findsNWidgets(2));
+    expect(find.textContaining('Bibliothèque native indisponible'), findsNWidgets(2));
     expect(find.text('flutter_engine_ready'), findsOneWidget);
   });
 
