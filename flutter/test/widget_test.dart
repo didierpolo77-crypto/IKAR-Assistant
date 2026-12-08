@@ -141,8 +141,11 @@ void main() {
     expect(find.text('SHA-256, YARA et contrôle des APK installés'), findsOneWidget);
     expect(find.textContaining('APK installés'), findsWidgets);
     final manualScanAction = find.text('Analyser un fichier choisi');
-    await tester.ensureVisible(manualScanAction);
-    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      manualScanAction,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(manualScanAction, findsOneWidget);
     expect(find.text('Analyser les applications installées'), findsOneWidget);
     expect(find.textContaining('doivent être vérifiés'), findsOneWidget);
@@ -323,7 +326,7 @@ void main() {
     expect(find.text('hev_tunnel_start'), findsNWidgets(2));
     expect(find.textContaining('UnsatisfiedLinkError'), findsNWidgets(2));
     expect(find.textContaining('Bibliothèque native indisponible'), findsNWidgets(2));
-    expect(find.text('flutter_engine_ready'), findsOneWidget);
+    expect(find.text('flutter_engine_ready'), findsNWidgets(2));
   });
 
 }
