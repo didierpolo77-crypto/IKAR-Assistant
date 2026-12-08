@@ -15,6 +15,14 @@ android {
     namespace = "com.ikar.assistant"
     compileSdk = 35
 
+    // GitHub Actions supplies a monotonically increasing run number so every
+    // published APK can be installed as an update over the previous release.
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+    val releaseStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+
     defaultConfig {
         val firebaseWebApiKey = (project.findProperty("FIREBASE_WEB_API_KEY") as String?) ?: System.getenv("FIREBASE_WEB_API_KEY") ?: ""
         applicationId = "com.ikar.assistant"
@@ -22,14 +30,41 @@ android {
         // Android Q+ API used for reliable per-flow UID attribution.
         minSdk = 29
         targetSdk = 34
-        versionCode = 70
-        versionName = "0.70.0"
+        versionCode = 70 + ciRunNumber
+        versionName = "0.70.$ciRunNumber"
         buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"$firebaseWebApiKey\"")
         ndk { abiFilters += "armeabi-v7a" }
         externalNativeBuild {
             cmake {
                 // YARA and OpenSSL static archives currently exist only for ARMv7.
                 abiFilters += "armeabi-v7a"
+            }
+        }
+    }
+
+    val releaseSigningConfigured =
+        !releaseStorePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+    val releaseTaskRequested = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+
+    // Debug/unit-test jobs must not need the private release keystore. A release
+    // task still fails closed when signing credentials are missing.
+    if (releaseTaskRequested && !releaseSigningConfigured) {
+        throw GradleException(
+            "Release signing is not configured. Add ANDROID_KEYSTORE_PATH, " +
+                "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+        )
+    }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(requireNotNull(releaseStorePath))
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
             }
         }
     }
@@ -45,6 +80,9 @@ android {
             isMinifyEnabled = false
             // No resource shrinking until R8 code shrinking is deliberately enabled.
             isShrinkResources = false
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

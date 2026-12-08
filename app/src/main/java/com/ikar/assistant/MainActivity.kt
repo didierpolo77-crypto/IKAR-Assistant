@@ -27,6 +27,7 @@ import com.ikar.assistant.security.AntivirusScanHistory
 import com.ikar.assistant.security.FileQuarantineStore
 import com.ikar.assistant.security.FileScanner
 import com.ikar.assistant.security.FirewallTelemetryStore
+import com.ikar.assistant.security.DeviceTelemetryScheduler
 import com.ikar.assistant.security.HevNativeFlowCallback
 import com.ikar.assistant.security.HevSocks5TunnelBridge
 import com.ikar.assistant.security.FolderAuditScheduler
@@ -88,6 +89,10 @@ class MainActivity : FlutterActivity() {
             InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
         }
         startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
+        startupStep("base44_telemetry_schedule") {
+            DeviceTelemetryScheduler.enable(this)
+            DeviceTelemetryScheduler.syncNow(this)
+        }
         startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
         startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
         startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
@@ -116,6 +121,7 @@ class MainActivity : FlutterActivity() {
                 .putString("last_successful_step", name)
                 .putLong("last_success_at", System.currentTimeMillis())
                 .apply()
+            appendStartupEvent(name, true, null)
         } catch (error: Exception) {
             recordStartupFailure(name, error)
         } catch (error: LinkageError) {
@@ -126,6 +132,7 @@ class MainActivity : FlutterActivity() {
 
     private fun recordStartupFailure(name: String, error: Throwable) {
         Log.e("IKAR_STARTUP", "Startup step failed: $name", error)
+        appendStartupEvent(name, false, error)
         runCatching {
             val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
             prefs.edit()
@@ -136,6 +143,32 @@ class MainActivity : FlutterActivity() {
                 .putInt("failure_count", prefs.getInt("failure_count", 0) + 1)
                 .apply()
         }.onFailure { Log.e("IKAR_STARTUP", "Unable to persist startup diagnostics", it) }
+    }
+
+    /** Keep a bounded, local-only timeline so intermittent startup failures are diagnosable. */
+    private fun appendStartupEvent(step: String, success: Boolean, error: Throwable?) {
+        runCatching {
+            val prefs = getSharedPreferences("ikar_startup_diagnostics", MODE_PRIVATE)
+            val events = runCatching {
+                JSONArray(prefs.getString("recent_events", "[]") ?: "[]")
+            }.getOrDefault(JSONArray())
+            val event = JSONObject().apply {
+                put("step", step)
+                put("success", success)
+                put("at", System.currentTimeMillis())
+                if (error != null) {
+                    put("errorType", error.javaClass.simpleName)
+                    put("message", error.message?.take(300) ?: "Erreur sans détail")
+                }
+            }
+            events.put(event)
+            val bounded = JSONArray()
+            val first = (events.length() - 40).coerceAtLeast(0)
+            for (index in first until events.length()) {
+                events.optJSONObject(index)?.let(bounded::put)
+            }
+            prefs.edit().putString("recent_events", bounded.toString()).apply()
+        }.onFailure { Log.e("IKAR_STARTUP", "Unable to append startup event", it) }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -262,6 +295,19 @@ class MainActivity : FlutterActivity() {
                     else { saveProtectionSettings(settings); respond(result, protectionSettings()) }
                 }
                 "getDeviceInfo" -> respond(result, deviceInfo())
+                "syncDeviceTelemetry" -> {
+                    DeviceTelemetryScheduler.syncNow(this)
+                    respond(result, mapOf("queued" to true, "intervalMinutes" to 15))
+                }
+                "getBase44TelemetryStatus" -> {
+                    val prefs = getSharedPreferences("ikar_base44_telemetry", MODE_PRIVATE)
+                    respond(result, mapOf(
+                        "lastSuccessAt" to prefs.getLong("last_success_at", 0L),
+                        "lastAttemptAt" to prefs.getLong("last_attempt_at", 0L),
+                        "status" to (prefs.getString("last_status", "Pas encore synchronisé.") ?: "Pas encore synchronisé."),
+                        "deviceId" to (prefs.getString("last_device_id", "") ?: "")
+                    ))
+                }
                 "executeAgentAction" -> {
                     val actionId = call.argument<String>("actionId")?.trim()?.lowercase().orEmpty()
                     val confirmed = call.argument<Boolean>("confirmed") == true
@@ -313,7 +359,21 @@ class MainActivity : FlutterActivity() {
                         "lastBootFailureType" to (prefs.getString("last_boot_failure_type", "") ?: ""),
                         "lastBootFailureMessage" to (prefs.getString("last_boot_failure_message", "") ?: ""),
                         "lastBootFailureAt" to prefs.getLong("last_boot_failure_at", 0L),
-                        "bootFailureCount" to prefs.getInt("boot_failure_count", 0)
+                        "bootFailureCount" to prefs.getInt("boot_failure_count", 0),
+                        "recentEvents" to runCatching {
+                            val events = JSONArray(prefs.getString("recent_events", "[]") ?: "[]")
+                            (0 until events.length()).mapNotNull { index ->
+                                events.optJSONObject(index)?.let { event ->
+                                    mapOf(
+                                        "step" to event.optString("step"),
+                                        "success" to event.optBoolean("success"),
+                                        "at" to event.optLong("at"),
+                                        "errorType" to event.optString("errorType"),
+                                        "message" to event.optString("message")
+                                    )
+                                }
+                            }
+                        }.getOrDefault(emptyList<Map<String, Any>>())
                     ))
                 }
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())

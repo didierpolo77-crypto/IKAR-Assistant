@@ -31,18 +31,32 @@ class IkarDnsFirewallService : VpnService() {
         }
         if (running.get()) return START_NOT_STICKY
 
-        createChannel()
-        startForeground(NOTIFICATION_ID, notification("Préparation du pare-feu réseau"))
         try {
+            // Android 14 can reject foreground-service startup (for example when
+            // the service type/permission is unavailable). Keep this inside the
+            // same failure boundary as VPN/Hev initialization so it cannot escape
+            // onStartCommand as an uncaught service exception.
+            createChannel()
+            startForeground(NOTIFICATION_ID, notification("Préparation du pare-feu réseau"))
             startFullTunnel()
-            return START_NOT_STICKY
         } catch (error: Exception) {
-            stopTunnelComponents()
-            updateRunningState(false, error.localizedMessage ?: "Démarrage impossible")
-            updateNotification("Pare-feu arrêté — ${error.localizedMessage ?: "erreur"}")
-            stopSelf()
-            return START_NOT_STICKY
+            handleStartupFailure(error)
+        } catch (error: LinkageError) {
+            // A missing/incompatible native Hev library must disable only the
+            // firewall module, not terminate the host app process.
+            handleStartupFailure(error)
         }
+        return START_NOT_STICKY
+    }
+
+    private fun handleStartupFailure(error: Throwable) {
+        val message = error.localizedMessage ?: error.javaClass.simpleName
+        stopTunnelComponents()
+        runCatching { updateRunningState(false, message) }
+        // Notification delivery can itself be denied or fail on some Android
+        // builds; it must never turn a handled firewall error into a crash.
+        runCatching { updateNotification("Pare-feu arrêté — $message") }
+        stopSelf()
     }
 
     @Synchronized
@@ -99,8 +113,8 @@ class IkarDnsFirewallService : VpnService() {
         runCatching { HevSocks5TunnelBridge.stop() }
         runCatching { tunnel?.close() }
         tunnel = null
-        HevSocks5TunnelBridge.stopLocalSocks5Relay()
-        HevNativeFlowCallback.clearPolicyGate()
+        runCatching { HevSocks5TunnelBridge.stopLocalSocks5Relay() }
+        runCatching { HevNativeFlowCallback.clearPolicyGate() }
         runCatching { updateRunningState(false, null) }
     }
 
