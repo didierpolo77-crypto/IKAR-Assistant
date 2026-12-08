@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main", "feature/flutter-dart-migration", "feature/global-protection-and-assistant", "feature/antivirus-quarantine-hardening", "feature/gemini-provider-choice", "fix/ai-storage-diagnostics", "fix/threat-intel-key-save-diagnostics" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/ikar-apk-signing" ]
   workflow_dispatch:
 
 permissions:
