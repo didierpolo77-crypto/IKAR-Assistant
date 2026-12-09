@@ -120,6 +120,7 @@ class _DashboardPageState extends State<DashboardPage> {
             future: _overview,
             builder: (context, snapshot) {
               final data = snapshot.data;
+              final security = data?['security'] as Map<String, dynamic>? ?? {};
               final firewall = data?['firewall'] as Map<String, dynamic>? ?? {};
               final downloads = data?['downloads'] as Map<String, dynamic>? ?? {};
               final storage = data?['storage'] as Map<String, dynamic>? ?? {};
@@ -131,7 +132,8 @@ class _DashboardPageState extends State<DashboardPage> {
               if (downloads['enabled'] != true) issues.add('Surveillance des téléchargements inactive');
               if (notifications['accessEnabled'] != true) issues.add('Accès notifications désactivé');
               if (storage['allFilesAccessGranted'] != true && storage['treeUriGranted'] != true) issues.add('Accès stockage limité');
-              if (yara['installed'] != true) issues.add('Base YARA non confirmée');
+              if (security['antivirusScheduled'] != true) issues.add('Analyses antivirus non programmées');
+              if (yara['installed'] != true) issues.add('Base YARA Forge Full non installée ou non validée');
               final startupErrors = (startup['bootFailureCount'] as num?)?.toInt() ?? 0;
               if (startupErrors > 0) issues.add('$startupErrors erreur(s) au démarrage');
               final failed = data == null || data.values.any((v) => v is Map && v.containsKey('_error'));
@@ -166,7 +168,8 @@ class _DashboardPageState extends State<DashboardPage> {
                       : issues.join(' · '), style: const TextStyle(color: Color(0xFFC2D3C7), height: 1.4)),
                     const SizedBox(height: 12),
                     Wrap(spacing: 8, runSpacing: 8, children: [
-                      _statusChip('Antivirus', yara['installed'] == true),
+                      _statusChip('Antivirus planifié', security['antivirusScheduled'] == true),
+                      _statusChip('YARA Forge Full', yara['installed'] == true),
                       _statusChip('Pare-feu', firewall['dnsFirewallRunning'] == true),
                       _statusChip('Téléchargements', downloads['enabled'] == true),
                       _statusChip('Notifications', notifications['accessEnabled'] == true),
@@ -578,8 +581,14 @@ class _ModulePageState extends State<ModulePage> {
           child: Text(message!, style: const TextStyle(height: 1.4)),
         )),
         if (title == 'Antivirus local') ...[
-          _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les nouvelles installations déclenchent une analyse; le contrôle complet périodique suit la fréquence du profil et ne nécessite pas que le téléphone soit branché. Les résultats heuristiques ou YARA doivent être vérifiés.'),
+          _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les analyses périodiques sont planifiées par Android; leur exécution peut être retardée par les restrictions de batterie du fabricant. La notification de fin confirme chaque analyse réellement exécutée.'),
           const SizedBox(height: 14),
+          _action('Autoriser les notifications IKAR', Icons.notifications_active_outlined, () => _run(() async {
+            final permission = await callNative('requestPostNotificationsPermission');
+            if (mounted) setState(() => message = permission['granted'] == true
+              ? 'Les notifications IKAR sont autorisées.'
+              : 'Autorisation demandée. Accepte la fenêtre Android pour recevoir les rapports de scan.');
+          })),
           _action('Analyser les applications installées', Icons.apps, _scanInstalledApps),
           if (installedAppScanStatus != null) ...[
             _detail('Dernière analyse', (installedAppScanStatus!['lastScanAt'] as num? ?? 0) > 0
@@ -1159,7 +1168,11 @@ class DiagnosticPage extends StatelessWidget {
           const Text('BASE YARA FORGE FULL', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Base installée et moteur actif', yara['installed'] == true ? 'Oui' : 'Non vérifié'),
           _row('Version installée', (yara['version'] as String?)?.isNotEmpty == true ? '${yara['version']}' : 'Aucune'),
-          _row('Fichiers présents sur disque', '${yara['ruleFilesOnDisk']}'),
+          _row('Fichiers de règles présents au total', '${yara['ruleFilesOnDisk']}'),
+          _row('Fichiers locaux IKAR (hors Forge)', '${yara['localRuleFilesOnDisk'] ?? 0}'),
+          _row('Fichiers YARA Forge décompressés', '${yara['forgeRuleFilesOnDisk'] ?? 0}'),
+          _row('Archive ZIP temporaire présente', yara['archivePresent'] == true ? 'Oui' : 'Non (supprimée après traitement)'),
+          _row('Archive décompressée', yara['decompressed'] == true ? 'Oui' : 'Non confirmée'),
           _row('Fichiers validés par libyara', '${yara['validatedRuleFiles']}'),
           _row('Signatures YARA compilées', '${yara['signatureCount'] ?? 0}'),
           _row('Taille décompressée', '${((yara['expandedBytes'] as num? ?? 0) / (1024 * 1024)).toStringAsFixed(1)} Mio'),

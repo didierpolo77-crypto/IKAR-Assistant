@@ -47,11 +47,14 @@ object InstalledAppScanScheduler {
 
     fun enable(context: Context, frequency: String = "daily") {
         val manager = WorkManager.getInstance(context)
+        val state = context.getSharedPreferences("ikar_installed_app_scan", Context.MODE_PRIVATE)
         if (frequency == "onDemand") {
             manager.cancelUniqueWork(PERIODIC)
             manager.cancelUniqueWork(FULL_SCAN)
+            state.edit().putBoolean("protection_scheduled", false).putString("scan_frequency", frequency).apply()
             return
         }
+        state.edit().putBoolean("protection_scheduled", true).putString("scan_frequency", frequency).apply()
         val intervalHours = if (frequency == "twiceDaily") 12L else 24L
         // Do not require a charger: otherwise periodic protection silently waits
         // until the phone is plugged in, even for the Strict profile.
@@ -180,6 +183,7 @@ class InstalledAppScanWorker(
                 notifySummary(summary, targetPackage)
                 AntivirusVoiceAnnouncer.announce(applicationContext, summary)
             }
+            notifyScanCompleted(summary, targetPackage)
             Result.success()
         } catch (error: SecurityException) {
             Result.failure()
@@ -324,6 +328,40 @@ class InstalledAppScanWorker(
             }
             else -> report.status.take(180)
         }
+    }
+
+    /** Quiet completion notice proves that a scheduled background scan actually ran. */
+    private fun notifyScanCompleted(summary: InstalledAppScanSummary, targetPackage: String?) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val channelId = "ikar_antivirus_scan_status"
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(channelId, "État des analyses IKAR", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val message = buildString {
+            append("${summary.scannedPackages} application(s), ${summary.scannedApkFiles} APK analysés.")
+            if (summary.detections.isEmpty() && summary.heuristicFindings == 0) {
+                append(" Aucun indicateur détecté par les contrôles exécutés.")
+            } else {
+                append(" ${summary.detections.size + summary.heuristicFindings} signal(aux) à examiner.")
+            }
+            if (summary.partial.isNotEmpty()) append(" Couverture partielle : ${summary.partial.size}.")
+            if (summary.unscanned.isNotEmpty()) append(" Non analysés : ${summary.unscanned.size}.")
+            if (targetPackage != null) append(" Paquet : $targetPackage.")
+        }
+        val notification = NotificationCompat.Builder(applicationContext, channelId)
+            .setSmallIcon(android.R.drawable.ic_menu_info_details)
+            .setContentTitle("IKAR — analyse en arrière-plan terminée")
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(applicationContext).notify(3602, notification)
     }
 
     private fun notifySummary(summary: InstalledAppScanSummary, targetPackage: String?) {
