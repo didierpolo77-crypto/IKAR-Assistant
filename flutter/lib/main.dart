@@ -585,9 +585,11 @@ class _ModulePageState extends State<ModulePage> {
           const SizedBox(height: 14),
           _action('Autoriser les notifications IKAR', Icons.notifications_active_outlined, () => _run(() async {
             final permission = await callNative('requestPostNotificationsPermission');
-            if (mounted) setState(() => message = permission['granted'] == true
-              ? 'Les notifications IKAR sont autorisées.'
-              : 'Autorisation demandée. Accepte la fenêtre Android pour recevoir les rapports de scan.');
+            if (mounted) {
+              setState(() => message = permission['granted'] == true
+                ? 'Les notifications IKAR sont autorisées.'
+                : 'Autorisation demandée. Accepte la fenêtre Android pour recevoir les rapports de scan.');
+            }
           })),
           _action('Analyser les applications installées', Icons.apps, _scanInstalledApps),
           if (installedAppScanStatus != null) ...[
