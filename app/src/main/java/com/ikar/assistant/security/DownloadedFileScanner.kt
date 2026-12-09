@@ -33,8 +33,21 @@ object DownloadedFileScanner {
     private const val SETTLE_DELAY_MS = 90_000L
     // Incomplete scans are retried periodically instead of being treated as final forever.
     private const val UNSCANNED_RETRY_DELAY_MS = 6L * 60L * 60L * 1000L
-    private const val SCANNER_REVISION = "v5"
-    private const val CLEAN_VERDICT = "Aucun indicateur détecté par les règles locales disponibles"
+    private const val SCANNER_REVISION = "v6"
+
+    /**
+     * Keep verdict interpretation aligned with FileScanner's real verdict vocabulary.
+     * In particular, a clean result explicitly says that it is not an absolute guarantee,
+     * while an incomplete native-engine scan must be reported as unscanned, not infected.
+     */
+    internal fun isReportFlagged(verdict: String, indicators: List<String>): Boolean {
+        if (indicators.isNotEmpty()) return true
+        return verdict.startsWith("Fichier invalide") ||
+            verdict.startsWith("Malware identifié") ||
+            verdict.startsWith("Règle YARA") ||
+            verdict.startsWith("Correspondance") ||
+            verdict.startsWith("Vérification recommandée")
+    }
 
     fun scanTree(context: Context, treeUri: Uri): DownloadScanSummary {
         val root = if (treeUri.scheme == "file") {
@@ -133,7 +146,7 @@ object DownloadedFileScanner {
 
                         val highRisk = risk.highRisk
                         val caution = risk.caution
-                        val reportFlagged = report.verdict != CLEAN_VERDICT
+                        val reportFlagged = isReportFlagged(report.verdict, report.indicators)
                         if (reportFlagged) flagged += "$name — ${report.verdict}"
                         if (highRisk.isNotEmpty()) {
                             flagged += "$name — risque élevé : ${highRisk.joinToString("; ")}"
