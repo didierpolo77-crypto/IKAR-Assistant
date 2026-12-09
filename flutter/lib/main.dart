@@ -581,7 +581,7 @@ class _ModulePageState extends State<ModulePage> {
           child: Text(message!, style: const TextStyle(height: 1.4)),
         )),
         if (title == 'Antivirus local') ...[
-          _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les analyses périodiques sont planifiées par Android; leur exécution peut être retardée par les restrictions de batterie du fabricant. La notification de fin confirme chaque analyse réellement exécutée.'),
+          _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les analyses périodiques sont planifiées par Android; leur exécution peut être retardée par les restrictions de batterie du fabricant. La notification de fin confirme chaque analyse réellement exécutée. Les résultats heuristiques ou YARA doivent être vérifiés.'),
           const SizedBox(height: 14),
           _action('Autoriser les notifications IKAR', Icons.notifications_active_outlined, () => _run(() async {
             final permission = await callNative('requestPostNotificationsPermission');
