@@ -73,6 +73,7 @@ class MainActivity : FlutterActivity() {
     private val firewallConsentRequestCode = 7405
     private val notificationPermissionRequestCode = 7406
     private val io = Executors.newSingleThreadExecutor()
+    private val startupIo = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingActionResult: MethodChannel.Result? = null
     private var pendingBackupId: String? = null
@@ -82,30 +83,35 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Each optional security subsystem is isolated: a native-library, WorkManager,
-        // storage, or preference failure must not prevent Flutter from opening.
-        startupStep("native_yara") { NativeYaraEngine.initialize() }
-        startupStep("installed_app_scan_schedule") {
-            InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
-        }
-        startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
-        startupStep("base44_telemetry_schedule") {
-            DeviceTelemetryScheduler.enable(this)
-            DeviceTelemetryScheduler.syncNow(this)
-        }
-        startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
-        startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
-        startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
-        startupStep("abusech_shared_credentials_and_updates") {
-            // Reuse a previously saved encrypted key from any feed; never prompt at startup.
-            AbuseChCredentialBridge.updateAll(this)
-        }
+        // Apply the emergency privacy flag immediately on the main thread.
         startupStep("emergency_window_policy") {
             if (SecurityCenter.isEmergency(this)) {
                 window.setFlags(
                     android.view.WindowManager.LayoutParams.FLAG_SECURE,
                     android.view.WindowManager.LayoutParams.FLAG_SECURE
                 )
+            }
+        }
+
+        // Defer optional/native subsystems and WorkManager/network scheduling until
+        // after Flutter's first frame. A slow provider, native init, or OEM scheduler
+        // must not block Activity.onCreate and make the launcher appear to crash.
+        startupIo.execute {
+            startupStep("native_yara") { NativeYaraEngine.initialize() }
+            startupStep("installed_app_scan_schedule") {
+                InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
+            }
+            startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
+            startupStep("base44_telemetry_schedule") {
+                DeviceTelemetryScheduler.enable(this)
+                DeviceTelemetryScheduler.syncNow(this)
+            }
+            startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
+            startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
+            startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
+            startupStep("abusech_shared_credentials_and_updates") {
+                // Reuse a previously saved encrypted key from any feed; never prompt at startup.
+                AbuseChCredentialBridge.updateAll(this)
             }
         }
     }
