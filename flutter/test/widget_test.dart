@@ -329,4 +329,52 @@ void main() {
     expect(find.text('flutter_engine_ready'), findsNWidgets(2));
   });
 
+
+  testWidgets('storage module exposes live access status and runs a real diagnostic', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    var diagnosticCalled = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getStorageAccessStatus':
+          return {'ok': true, 'data': {
+            'allFilesAccessGranted': false,
+            'treeUriGranted': true,
+            'scope': 'Dossier partagé choisi par l’utilisateur',
+            'limitations': ['Les dossiers privés des autres applications restent inaccessibles'],
+          }};
+        case 'diagnoseStorageAccess':
+          diagnosticCalled = true;
+          return {'ok': true, 'data': {
+            'readable': true,
+            'scope': 'Dossier partagé choisi par l’utilisateur',
+            'childrenFound': 3,
+            'detail': 'Lecture de test réussie',
+          }};
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const IkarApp());
+    final card = find.text('Stockage');
+    await tester.scrollUntilVisible(card, 220, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Accès étendu à tous les fichiers'), findsOneWidget);
+    expect(find.text('Dossier sélectionné'), findsOneWidget);
+    final diagnostic = find.text('Tester réellement l’accès au stockage');
+    await tester.ensureVisible(diagnostic);
+    await tester.tap(diagnostic);
+    await tester.pumpAndSettle();
+
+    expect(diagnosticCalled, isTrue);
+    expect(find.textContaining('lecture confirmée'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
 }
