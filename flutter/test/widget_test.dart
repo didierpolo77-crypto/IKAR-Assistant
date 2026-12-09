@@ -12,7 +12,7 @@ void main() {
     expect(find.text('Modules de protection'), findsOneWidget);
     expect(find.text('CENTRE DE SÉCURITÉ'), findsOneWidget);
     expect(find.text('Antivirus local'), findsOneWidget);
-    expect(find.text('SURVEILLANCE EN ARRIÈRE-PLAN'), findsOneWidget);
+    expect(find.text('ÉTAT RÉEL DANS LE TABLEAU'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Pare-feu'),
