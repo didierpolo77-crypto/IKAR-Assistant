@@ -1272,7 +1272,10 @@ class MainActivity : FlutterActivity() {
                     runCatching { java.io.FileInputStream(file).use { true } }.getOrDefault(false)
                 } ?: false
                 mapOf(
-                    "readable" to true,
+                    // "readable" means a control file was actually opened, not merely that
+                    // the root directory could be listed.
+                    "readable" to (sample != null && sampleReadable),
+                    "listable" to true,
                     "scope" to "stockage partagé",
                     "childrenFound" to children.size,
                     "sampleReadable" to sampleReadable,
@@ -1295,7 +1298,9 @@ class MainActivity : FlutterActivity() {
                     }.getOrDefault(false)
                 } ?: false
                 mapOf(
-                    "readable" to true,
+                    // SAF listing and file reading are separate capabilities.
+                    "readable" to (sample != null && sampleReadable),
+                    "listable" to true,
                     "scope" to "dossier SAF choisi",
                     "childrenFound" to children.size,
                     "sampleReadable" to sampleReadable,
