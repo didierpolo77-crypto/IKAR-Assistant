@@ -23,6 +23,17 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
+internal object YaraRuleInventory {
+    fun isRuleFile(file: File): Boolean =
+        file.isFile && (file.extension.equals("yar", true) || file.extension.equals("yara", true))
+
+    fun isForgeRuleFile(file: File): Boolean =
+        isRuleFile(file) && !file.name.startsWith("ikar-", ignoreCase = true)
+
+    fun files(directory: File): List<File> =
+        directory.walkTopDown().filter(::isRuleFile).toList()
+}
+
 object YaraForgeRulesStatus {
     private const val PREFS = "ikar_yara_forge"
     fun status(context: Context): String =
@@ -37,11 +48,9 @@ object YaraForgeRulesStatus {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val engineAvailable = NativeYaraEngine.isAvailable()
         val directory = runCatching { NativeYaraEngine.rulesDirectory(context) }.getOrNull()
-        val ruleFiles = directory?.walkTopDown()?.filter {
-            it.isFile && (it.extension.equals("yar", true) || it.extension.equals("yara", true))
-        }?.toList().orEmpty()
+        val ruleFiles = directory?.let(YaraRuleInventory::files).orEmpty()
         val actualRuleFiles = ruleFiles.size
-        val forgeRuleFiles = ruleFiles.count { !it.name.startsWith("ikar-", ignoreCase = true) }
+        val forgeRuleFiles = ruleFiles.count(YaraRuleInventory::isForgeRuleFile)
         val localRuleFiles = actualRuleFiles - forgeRuleFiles
         val archivePresent = File(context.filesDir, "ikar-yara/yara-forge-full.download").isFile
         val version = prefs.getString("version", "").orEmpty()
@@ -122,10 +131,7 @@ class YaraForgeUpdateWorker(
 
             val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val activeRules = NativeYaraEngine.rulesDirectory(applicationContext)
-            val activeForgeFiles = activeRules.walkTopDown().count {
-                it.isFile && (it.extension.equals("yar", true) || it.extension.equals("yara", true)) &&
-                    !it.name.startsWith("ikar-", ignoreCase = true)
-            }
+            val activeForgeFiles = YaraRuleInventory.files(activeRules).count(YaraRuleInventory::isForgeRuleFile)
             if (prefs.getString("version", "") == tag && activeForgeFiles > 0 &&
                 prefs.getLong("signature_count", 0L) > 0L
             ) {
