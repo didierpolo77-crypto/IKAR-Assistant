@@ -33,15 +33,15 @@ class SecurityModule {
 }
 
 const modules = <SecurityModule>[
-  SecurityModule('Antivirus local', 'SHA-256, YARA et contrôle des APK installés', Icons.shield_outlined, 'Surveillance en arrière-plan'),
-  SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Autorisation requise'),
-  SecurityModule('Stockage', 'Accès partagé, diagnostic et autorisations Android', Icons.folder_open_outlined, 'Autorisation Android requise'),
-  SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local'),
-  SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté jusqu’à activation'),
-  SecurityModule('Web Shield', 'Navigation protégée sans VPN ou protection réseau globale', Icons.travel_explore, 'Deux modes disponibles'),
-  SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Réglages du navigateur'),
+  SecurityModule('Antivirus local', 'SHA-256, YARA et contrôle des APK installés', Icons.shield_outlined, 'État réel dans le tableau'),
+  SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Dossier à autoriser'),
+  SecurityModule('Stockage', 'Accès partagé, diagnostic et autorisations Android', Icons.folder_open_outlined, 'Autorisation Android'),
+  SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local chiffré'),
+  SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté par défaut'),
+  SecurityModule('Web Shield', 'Navigation protégée sans VPN ou protection réseau globale', Icons.travel_explore, 'Navigateur + VPN facultatif'),
+  SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Navigateur IKAR uniquement'),
   SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'Autorisation Android requise'),
-  SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Assistant hors connexion'),
+  SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Local / en ligne selon connexion'),
 ];
 
 Future<Map<String, dynamic>> callNative(String method, [Map<String, dynamic>? args]) async {
