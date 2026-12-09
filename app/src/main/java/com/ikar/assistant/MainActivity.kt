@@ -73,6 +73,7 @@ class MainActivity : FlutterActivity() {
     private val firewallConsentRequestCode = 7405
     private val notificationPermissionRequestCode = 7406
     private val io = Executors.newSingleThreadExecutor()
+    private val startupIo = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingActionResult: MethodChannel.Result? = null
     private var pendingBackupId: String? = null
@@ -82,30 +83,40 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Each optional security subsystem is isolated: a native-library, WorkManager,
-        // storage, or preference failure must not prevent Flutter from opening.
-        startupStep("native_yara") { NativeYaraEngine.initialize() }
-        startupStep("installed_app_scan_schedule") {
-            InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
-        }
-        startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
-        startupStep("base44_telemetry_schedule") {
-            DeviceTelemetryScheduler.enable(this)
-            DeviceTelemetryScheduler.syncNow(this)
-        }
-        startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
-        startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
-        startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
-        startupStep("abusech_shared_credentials_and_updates") {
-            // Reuse a previously saved encrypted key from any feed; never prompt at startup.
-            AbuseChCredentialBridge.updateAll(this)
-        }
+        // Apply the emergency privacy flag immediately on the main thread.
         startupStep("emergency_window_policy") {
             if (SecurityCenter.isEmergency(this)) {
                 window.setFlags(
                     android.view.WindowManager.LayoutParams.FLAG_SECURE,
                     android.view.WindowManager.LayoutParams.FLAG_SECURE
                 )
+            }
+        }
+
+        // Defer optional/native subsystems and WorkManager/network scheduling until
+        // after Flutter's first frame. A slow provider, native init, or OEM scheduler
+        // must not block Activity.onCreate and make the launcher appear to crash.
+        startupIo.execute {
+            startupStep("native_yara") { NativeYaraEngine.initialize() }
+            startupStep("installed_app_scan_schedule") {
+                val frequency = protectionSettings()["scanFrequency"] as String
+                InstalledAppScanScheduler.enable(this, frequency)
+                val scanPrefs = getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+                if (frequency != "onDemand" && scanPrefs.getLong("last_scan_at", 0L) == 0L) {
+                    InstalledAppScanScheduler.scanAllNow(this)
+                }
+            }
+            startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
+            startupStep("base44_telemetry_schedule") {
+                DeviceTelemetryScheduler.enable(this)
+                DeviceTelemetryScheduler.syncNow(this)
+            }
+            startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
+            startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
+            startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
+            startupStep("abusech_shared_credentials_and_updates") {
+                // Reuse a previously saved encrypted key from any feed; never prompt at startup.
+                AbuseChCredentialBridge.updateAll(this)
             }
         }
     }
@@ -997,7 +1008,9 @@ class MainActivity : FlutterActivity() {
             "unscannedDetails" to (prefs.getString("last_unscanned", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
             "partialDetails" to (prefs.getString("last_partial", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
             "scope" to (prefs.getString("last_scope", "not_started") ?: "not_started"),
-            "schedule" to "Analyse hebdomadaire lorsque le téléphone est en charge; contrôle immédiat après installation ou mise à jour d'une application."
+            "protectionScheduled" to prefs.getBoolean("protection_scheduled", false),
+            "scanFrequency" to prefs.getString("scan_frequency", "daily").orEmpty(),
+            "schedule" to "Analyse périodique programmée via WorkManager; Android peut différer son exécution selon la batterie et les restrictions du fabricant."
         )
     }
 
@@ -1266,7 +1279,10 @@ class MainActivity : FlutterActivity() {
                     runCatching { java.io.FileInputStream(file).use { true } }.getOrDefault(false)
                 } ?: false
                 mapOf(
-                    "readable" to true,
+                    // "readable" means a control file was actually opened, not merely that
+                    // the root directory could be listed.
+                    "readable" to (sample != null && sampleReadable),
+                    "listable" to true,
                     "scope" to "stockage partagé",
                     "childrenFound" to children.size,
                     "sampleReadable" to sampleReadable,
@@ -1289,7 +1305,9 @@ class MainActivity : FlutterActivity() {
                     }.getOrDefault(false)
                 } ?: false
                 mapOf(
-                    "readable" to true,
+                    // SAF listing and file reading are separate capabilities.
+                    "readable" to (sample != null && sampleReadable),
+                    "listable" to true,
                     "scope" to "dossier SAF choisi",
                     "childrenFound" to children.size,
                     "sampleReadable" to sampleReadable,
@@ -1417,7 +1435,11 @@ class MainActivity : FlutterActivity() {
         return mapOf("yaraNativeAvailable" to available, "yaraRuleFiles" to rules,
             "notificationListenerEnabled" to isNotificationListenerEnabled(),
             "usageAccessGranted" to AppNetworkUsageMonitor.hasUsageAccess(this),
-            "vpnConsentGranted" to (VpnService.prepare(this) == null))
+            "vpnConsentGranted" to (VpnService.prepare(this) == null),
+            "antivirusScheduled" to getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+                .getBoolean("protection_scheduled", false),
+            "antivirusScanFrequency" to getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+                .getString("scan_frequency", "daily").orEmpty())
     }
 
     /**

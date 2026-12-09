@@ -23,6 +23,17 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
+internal object YaraRuleInventory {
+    fun isRuleFile(file: File): Boolean =
+        file.isFile && (file.extension.equals("yar", true) || file.extension.equals("yara", true))
+
+    fun isForgeRuleFile(file: File): Boolean =
+        isRuleFile(file) && !file.name.startsWith("ikar-", ignoreCase = true)
+
+    fun files(directory: File): List<File> =
+        directory.walkTopDown().filter(::isRuleFile).toList()
+}
+
 object YaraForgeRulesStatus {
     private const val PREFS = "ikar_yara_forge"
     fun status(context: Context): String =
@@ -37,22 +48,29 @@ object YaraForgeRulesStatus {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val engineAvailable = NativeYaraEngine.isAvailable()
         val directory = runCatching { NativeYaraEngine.rulesDirectory(context) }.getOrNull()
-        val actualRuleFiles = directory?.walkTopDown()?.count {
-            it.isFile && (it.extension.equals("yar", true) || it.extension.equals("yara", true))
-        } ?: 0
+        val ruleFiles = directory?.let(YaraRuleInventory::files).orEmpty()
+        val actualRuleFiles = ruleFiles.size
+        val forgeRuleFiles = ruleFiles.count(YaraRuleInventory::isForgeRuleFile)
+        val localRuleFiles = actualRuleFiles - forgeRuleFiles
+        val archivePresent = File(context.filesDir, "ikar-yara/yara-forge-full.download").isFile
         val version = prefs.getString("version", "").orEmpty()
         val updatedAt = prefs.getLong("updated_at", 0L)
         val archiveBytes = prefs.getLong("archive_bytes", 0L)
         val expandedBytes = prefs.getLong("expanded_bytes", 0L)
         val digest = prefs.getString("sha256", "").orEmpty()
         val signatureCount = prefs.getLong("signature_count", 0L)
-        val installed = version.isNotBlank() && actualRuleFiles > 0 && engineAvailable
+        val decompressed = version.isNotBlank() && forgeRuleFiles > 0
+        val installed = decompressed && signatureCount > 0L && engineAvailable
         return mapOf(
             "installed" to installed,
             "version" to version,
             "status" to status(context),
             "engineAvailable" to engineAvailable,
             "ruleFilesOnDisk" to actualRuleFiles,
+            "forgeRuleFilesOnDisk" to forgeRuleFiles,
+            "localRuleFilesOnDisk" to localRuleFiles,
+            "archivePresent" to archivePresent,
+            "decompressed" to decompressed,
             "validatedRuleFiles" to ruleFileCount(context),
             "signatureCount" to signatureCount,
             "updatedAt" to updatedAt,
@@ -113,8 +131,9 @@ class YaraForgeUpdateWorker(
 
             val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val activeRules = NativeYaraEngine.rulesDirectory(applicationContext)
-            if (prefs.getString("version", "") == tag &&
-                activeRules.walkTopDown().any { it.isFile && (it.extension.equals("yar", true) || it.extension.equals("yara", true)) }
+            val activeForgeFiles = YaraRuleInventory.files(activeRules).count(YaraRuleInventory::isForgeRuleFile)
+            if (prefs.getString("version", "") == tag && activeForgeFiles > 0 &&
+                prefs.getLong("signature_count", 0L) > 0L
             ) {
                 val validation = NativeYaraEngine.validateRulesDirectory(activeRules)
                 if (!validation.startsWith("OK:")) return fail("Base YARA Forge existante non recompilable : " + validation.removePrefix("ERROR:"))
@@ -214,7 +233,7 @@ class YaraForgeUpdateWorker(
             Result.success()
         } catch (error: java.io.IOException) {
             applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString("status", "Mise à jour YARA Forge interrompue : réseau ou téléchargement indisponible.").apply()
+                .edit().putString("status", "Mise à jour YARA Forge interrompue : ${error.localizedMessage ?: "erreur réseau ou fichier"}.").apply()
             Result.retry()
         } catch (error: Exception) {
             fail("Mise à jour YARA Forge non appliquée : " + (error.message ?: error.javaClass.simpleName))
