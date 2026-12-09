@@ -33,14 +33,15 @@ class SecurityModule {
 }
 
 const modules = <SecurityModule>[
-  SecurityModule('Antivirus local', 'SHA-256, YARA et contrôle des APK installés', Icons.shield_outlined, 'Surveillance en arrière-plan'),
-  SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Autorisation requise'),
-  SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local'),
-  SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté jusqu’à activation'),
-  SecurityModule('Web Shield', 'Navigation protégée sans VPN ou protection réseau globale', Icons.travel_explore, 'Deux modes disponibles'),
-  SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Réglages du navigateur'),
+  SecurityModule('Antivirus local', 'SHA-256, YARA et contrôle des APK installés', Icons.shield_outlined, 'État réel dans le tableau'),
+  SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Dossier à autoriser'),
+  SecurityModule('Stockage', 'Accès partagé, diagnostic et autorisations Android', Icons.folder_open_outlined, 'Autorisation Android'),
+  SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local chiffré'),
+  SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté par défaut'),
+  SecurityModule('Web Shield', 'Navigation protégée sans VPN ou protection réseau globale', Icons.travel_explore, 'Navigateur + VPN facultatif'),
+  SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Navigateur IKAR uniquement'),
   SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'Autorisation Android requise'),
-  SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Assistant hors connexion'),
+  SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Local / en ligne selon connexion'),
 ];
 
 Future<Map<String, dynamic>> callNative(String method, [Map<String, dynamic>? args]) async {
@@ -308,7 +309,7 @@ class _ModulePageState extends State<ModulePage> {
     if (widget.module.title == 'Antivirus local') _loadInstalledAppScanStatus();
     if (widget.module.title == 'Notifications') _loadNotificationStatus();
     if (widget.module.title == 'Téléchargements') _loadDownloadStatus();
-    if (widget.module.title == 'Téléchargements') _loadStorageStatus();
+    if (widget.module.title == 'Stockage') _loadStorageStatus();
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -653,6 +654,27 @@ class _ModulePageState extends State<ModulePage> {
             await _loadStorageStatus();
           }),
           _notice('Avec l’accès étendu accordé, l’audit périodique IKAR peut parcourir le stockage partagé accessible. Android bloque toujours les données privées des autres applications et certaines zones Android/data ou Android/obb. Les tâches en arrière-plan peuvent être retardées par le système ou la gestion batterie Infinix.'),
+        ] else if (title == 'Stockage') ...[
+          _notice('IKAR ne peut lire que le stockage partagé explicitement autorisé par Android. Les données privées des autres applications restent protégées par Android. Le choix d’un dossier précis via SAF est préférable à l’accès global.'),
+          _detail('Accès étendu à tous les fichiers', storageStatus?['allFilesAccessGranted'] == true ? 'Accordé' : 'Non accordé'),
+          _detail('Dossier sélectionné', storageStatus?['treeUriGranted'] == true ? 'Autorisé' : 'Aucun dossier confirmé'),
+          _detail('Périmètre', '${storageStatus?['scope'] ?? 'Stockage partagé accessible selon les autorisations'}'),
+          ...(storageStatus?['limitations'] as List? ?? const []).map((item) => _notice('• $item')),
+          const SizedBox(height: 14),
+          _action('Tester réellement l’accès au stockage', Icons.fact_check_outlined, () => _run(() async {
+            final result = await callNative('diagnoseStorageAccess');
+            await _loadStorageStatus();
+            if (mounted) setState(() => message = 'Test : ${result['readable'] == true ? 'lecture confirmée' : 'lecture impossible'} · ${result['scope'] ?? 'périmètre inconnu'} · ${result['childrenFound'] ?? 0} élément(s) · ${result['detail'] ?? ''}');
+          })),
+          _action('Demander l’accès étendu aux fichiers', Icons.folder_special_outlined, () => _run(() async {
+            await native.invokeMethod('requestAllFilesAccess');
+            if (mounted) setState(() => message = 'Vérifie l’autorisation Android pour IKAR, puis reviens actualiser.');
+          })),
+          _action('Choisir un dossier partagé avec Android', Icons.folder_open, () => _run(() async {
+            await native.invokeMethod('chooseDownloadFolder');
+            if (mounted) setState(() => message = 'Choisis le dossier voulu dans le sélecteur Android.');
+          })),
+          _action('Actualiser les autorisations', Icons.refresh, _loadStorageStatus),
         ] else if (title == 'Quarantaine') ...[
           _notice('Le coffre conserve des copies chiffrées AES-GCM dans l’espace privé IKAR. Il ne supprime pas automatiquement le fichier original. La restauration crée un nouveau fichier.'),
           const SizedBox(height: 14),
