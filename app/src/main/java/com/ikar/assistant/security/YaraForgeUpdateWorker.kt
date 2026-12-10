@@ -112,10 +112,8 @@ class YaraForgeUpdateWorker(
         private const val PREFS = "ikar_yara_forge"
         private const val RELEASE_API = "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest"
         private const val ASSET_NAME = "yara-forge-rules-full.zip"
-        private const val MAX_ARCHIVE_BYTES = 64L * 1024L * 1024L
-        private const val MAX_EXPANDED_BYTES = 512L * 1024L * 1024L
-        // Defensive ZIP-entry bound; no YARA rule-count or per-rule-file-size cap.
-        private const val MAX_ENTRIES = 100_000
+        // Reserve space for app operation and filesystem metadata; limits scale with free storage.
+        private const val RESERVED_FREE_BYTES = 32L * 1024L * 1024L
     }
 
     override suspend fun doWork(): Result {
@@ -159,16 +157,19 @@ class YaraForgeUpdateWorker(
             val expectedSize = selected.optLong("size", -1L)
             if (!downloadUrl.startsWith("https://github.com/YARAHQ/yara-forge/releases/download/") ||
                 !expectedDigest.matches(Regex("[a-f0-9]{64}")) ||
-                expectedSize <= 0 || expectedSize > MAX_ARCHIVE_BYTES
+                expectedSize <= 0
             ) return fail("Métadonnées du paquet YARA Forge refusées.")
 
             val root = File(applicationContext.filesDir, "ikar-yara").apply { mkdirs() }
-            if (root.usableSpace < expectedSize + 32L * 1024L * 1024L) {
-                return fail("Espace libre insuffisant pour télécharger et préparer la base YARA Forge.")
+            // No fixed archive ceiling: derive the download budget from current free storage.
+            val freeBeforeDownload = root.usableSpace
+            val archiveBudget = (freeBeforeDownload - RESERVED_FREE_BYTES) / 2L
+            if (archiveBudget <= 0L || expectedSize > archiveBudget) {
+                return fail("Espace libre insuffisant pour télécharger la base YARA Forge sans saturer le téléphone.")
             }
             val archive = File(root, "yara-forge-full.download")
             val staging = File(root, "rules.staging")
-            val downloaded = downloadToFile(downloadUrl, archive, MAX_ARCHIVE_BYTES)
+            val downloaded = downloadToFile(downloadUrl, archive, archiveBudget)
             if (downloaded.first != expectedSize) {
                 archive.delete()
                 return fail("Taille du paquet YARA Forge incorrecte.")
@@ -181,7 +182,14 @@ class YaraForgeUpdateWorker(
             if (staging.exists()) staging.deleteRecursively()
             if (!staging.mkdirs()) return fail("Impossible de créer le dossier temporaire des règles.")
 
-            val extracted = try { extractRules(archive, staging) } finally { archive.delete() }
+            // Bound ZIP expansion by actual free storage, not an arbitrary rule/size ceiling.
+            val expansionBudget = (root.usableSpace - RESERVED_FREE_BYTES).coerceAtLeast(0L)
+            if (expansionBudget <= 0L) {
+                archive.delete()
+                staging.deleteRecursively()
+                return fail("Espace libre insuffisant pour décompresser la base YARA Forge.")
+            }
+            val extracted = try { extractRules(archive, staging, expansionBudget) } finally { archive.delete() }
             if (extracted <= 0) {
                 staging.deleteRecursively()
                 return fail("Le paquet YARA Forge ne contient aucune règle exploitable.")
@@ -316,16 +324,13 @@ class YaraForgeUpdateWorker(
     }
 
     /** Extracts accepted rule/support files from disk using bounded streaming buffers. */
-    private fun extractRules(archive: File, destination: File): Int {
+    private fun extractRules(archive: File, destination: File, expansionBudget: Long): Int {
         val rootPath = destination.canonicalPath + File.separator
         var ruleFiles = 0
-        var entryCount = 0
         var expandedBytes = 0L
         ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
-                entryCount++
-                if (entryCount > MAX_ENTRIES) throw java.io.IOException("Archive YARA Forge anormale : trop d'entrées ZIP.")
                 val rawName = entry.name.replace('\\', '/')
                 if (entry.isDirectory) {
                     val directoryName = rawName.trimEnd('/')
@@ -357,8 +362,8 @@ class YaraForgeUpdateWorker(
                         val count = zip.read(buffer)
                         if (count < 0) break
                         expandedBytes += count
-                        if (expandedBytes > MAX_EXPANDED_BYTES) {
-                            throw java.io.IOException("Archive YARA Forge décompressée trop volumineuse pour le stockage disponible.")
+                        if (expandedBytes > expansionBudget) {
+                            throw java.io.IOException("Espace de stockage insuffisant pour terminer la décompression YARA Forge.")
                         }
                         output.write(buffer, 0, count)
                     }
@@ -375,15 +380,15 @@ class YaraForgeUpdateWorker(
         directory.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     /** Count decompressed bytes even for ignored ZIP entries to prevent hidden ZIP bombs. */
-    private fun drainEntry(zip: ZipInputStream, currentExpandedBytes: Long): Long {
+    private fun drainEntry(zip: ZipInputStream, currentExpandedBytes: Long, expansionBudget: Long): Long {
         var total = currentExpandedBytes
         val buffer = ByteArray(8192)
         while (true) {
             val count = zip.read(buffer)
             if (count < 0) break
             total += count
-            if (total > MAX_EXPANDED_BYTES) {
-                throw java.io.IOException("Archive YARA Forge décompressée trop volumineuse")
+            if (total > expansionBudget) {
+                throw java.io.IOException("Espace de stockage insuffisant pour terminer la décompression YARA Forge.")
             }
         }
         return total
