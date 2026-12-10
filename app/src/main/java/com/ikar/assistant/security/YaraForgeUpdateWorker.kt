@@ -337,7 +337,7 @@ class YaraForgeUpdateWorker(
                     if (directoryName.startsWith("/") || directoryName.split('/').any { it == ".." || it.isBlank() }) {
                         throw java.io.IOException("Chemin dangereux dans l'archive")
                     }
-                    expandedBytes = drainEntry(zip, expandedBytes)
+                    expandedBytes = drainEntry(zip, expandedBytes, expansionBudget)
                     zip.closeEntry()
                     continue
                 }
@@ -349,7 +349,7 @@ class YaraForgeUpdateWorker(
                 val accepted = extension in setOf("yar", "yara", "inc", "txt", "md", "json", "yml", "yaml", "license", "licence", "toml") ||
                     baseName in setOf("LICENSE", "COPYING", "NOTICE", "AUTHORS")
                 if (!accepted) {
-                    expandedBytes = drainEntry(zip, expandedBytes)
+                    expandedBytes = drainEntry(zip, expandedBytes, expansionBudget)
                     zip.closeEntry()
                     continue
                 }
