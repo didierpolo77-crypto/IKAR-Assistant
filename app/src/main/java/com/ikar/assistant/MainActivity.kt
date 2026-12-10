@@ -99,7 +99,12 @@ class MainActivity : FlutterActivity() {
         startupIo.execute {
             startupStep("native_yara") { NativeYaraEngine.initialize() }
             startupStep("installed_app_scan_schedule") {
-                InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
+                val frequency = protectionSettings()["scanFrequency"] as String
+                InstalledAppScanScheduler.enable(this, frequency)
+                val scanPrefs = getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+                if (frequency != "onDemand" && scanPrefs.getLong("last_scan_at", 0L) == 0L) {
+                    InstalledAppScanScheduler.scanAllNow(this)
+                }
             }
             startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
             startupStep("base44_telemetry_schedule") {
@@ -1003,7 +1008,9 @@ class MainActivity : FlutterActivity() {
             "unscannedDetails" to (prefs.getString("last_unscanned", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
             "partialDetails" to (prefs.getString("last_partial", "") ?: "").lineSequence().filter { it.isNotBlank() }.take(50).toList(),
             "scope" to (prefs.getString("last_scope", "not_started") ?: "not_started"),
-            "schedule" to "Analyse hebdomadaire lorsque le téléphone est en charge; contrôle immédiat après installation ou mise à jour d'une application."
+            "protectionScheduled" to prefs.getBoolean("protection_scheduled", false),
+            "scanFrequency" to prefs.getString("scan_frequency", "daily").orEmpty(),
+            "schedule" to "Analyse périodique programmée via WorkManager; Android peut différer son exécution selon la batterie et les restrictions du fabricant."
         )
     }
 
@@ -1428,7 +1435,11 @@ class MainActivity : FlutterActivity() {
         return mapOf("yaraNativeAvailable" to available, "yaraRuleFiles" to rules,
             "notificationListenerEnabled" to isNotificationListenerEnabled(),
             "usageAccessGranted" to AppNetworkUsageMonitor.hasUsageAccess(this),
-            "vpnConsentGranted" to (VpnService.prepare(this) == null))
+            "vpnConsentGranted" to (VpnService.prepare(this) == null),
+            "antivirusScheduled" to getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+                .getBoolean("protection_scheduled", false),
+            "antivirusScanFrequency" to getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
+                .getString("scan_frequency", "daily").orEmpty())
     }
 
     /**
