@@ -14,6 +14,7 @@ import com.ikar.assistant.security.ThreatFoxStore
 import com.ikar.assistant.security.ThreatIntelScheduler
 import com.ikar.assistant.security.ThreatIntelStore
 import com.ikar.assistant.security.YaraForgeRulesScheduler
+import com.ikar.assistant.security.PublicIntelScheduler
 
 /**
  * Re-enqueues durable, deferrable protection jobs after reboot or app replacement.
@@ -37,6 +38,8 @@ class IkarBootReceiver : BroadcastReceiver() {
         scheduleStep(app, "folder_audit") { FolderAuditScheduler.enable(app) }
         scheduleStep(app, "yara_forge_schedule") { YaraForgeRulesScheduler.enable(app) }
         scheduleStep(app, "yara_forge_update") { YaraForgeRulesScheduler.updateNow(app) }
+        scheduleStep(app, "public_intel_daily_schedule") { PublicIntelScheduler.enable(app) }
+        scheduleStep(app, "public_intel_initial_sync") { PublicIntelScheduler.updateNow(app) }
         scheduleStep(app, "abusech_credentials_and_updates") {
             // Reuse any existing encrypted Auth-Key from older IKAR versions.
             // If none exists, YARA still updates; abuse.ch feeds report the real requirement.
