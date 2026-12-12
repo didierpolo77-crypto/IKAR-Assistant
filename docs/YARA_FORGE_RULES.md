@@ -36,8 +36,8 @@ YARA is a rule-matching engine, not a complete antivirus database or a guarantee
 
 The Android workflow downloads the current Full package, verifies its SHA-256 digest and size, and compiles the extracted rule files with YARA 4.5.0 built with the OpenSSL-enabled configuration matching the Android build. The APK workflow separately verifies that `lib/armeabi-v7a/libikar_yara.so` is present and is an ARM library.
 
-A successful CI build validates packaging and compilation. Runtime execution on the user's physical Android device is still required before claiming device-level runtime validation.
+The app stores the actual rule and string totals returned by libyara after successful compilation, separately from the number of source rule files. A successful CI build validates packaging and compilation. Runtime execution on the user's physical Android device is still required before claiming device-level runtime validation.
 
 ## ARM32 performance note
 
-The Full package contains substantially more rules than Core. On ARMv7 devices, initial compilation can be slower and consume more memory. IKAR keeps the existing per-file scan size and timeout safeguards. If the device runs out of memory or scans become unstable, use the Core package profile rather than repeatedly retrying Full. The Full package improves breadth, not guaranteed detection; it may also produce more false positives.
+The Full package contains substantially more rules than Core. On ARMv7 devices, initial compilation can be slower and consume more memory. IKAR preserves a small free-space reserve during downloads and extraction, uses bounded streaming buffers, and keeps a 20-second native scan timeout. It does not impose an artificial maximum file size. If the device runs out of memory or scans become unstable, use the Core package profile rather than repeatedly retrying Full. The Full package improves breadth, not guaranteed detection; it may also produce more false positives.
