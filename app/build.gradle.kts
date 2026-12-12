@@ -34,6 +34,7 @@ android {
         versionCode = 70 + ciRunNumber
         versionName = "0.70.$ciRunNumber"
         buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"$firebaseWebApiKey\"")
+        buildConfigField("String", "BASE44_API_BASE_URL", "\"$base44ApiBaseUrl\"")
         ndk { abiFilters += "armeabi-v7a" }
         externalNativeBuild {
             cmake {

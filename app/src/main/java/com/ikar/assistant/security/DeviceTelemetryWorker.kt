@@ -132,7 +132,6 @@ object IkarBase44DeviceSession {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("last_device_id", deviceId)
                 .putString("last_status", "Appareil appairé à Base44. Synchronisation programmée.")
-                .putLong("last_success_at", System.currentTimeMillis())
                 .apply()
             return mapOf("paired" to true, "deviceId" to deviceId, "message" to "Appareil appairé à Base44.")
         } finally {
