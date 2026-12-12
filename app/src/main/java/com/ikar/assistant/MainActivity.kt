@@ -48,6 +48,8 @@ import com.ikar.assistant.security.SecurityCenter
 import com.ikar.assistant.security.SharedStorageBehaviorMonitor
 import com.ikar.assistant.security.YaraForgeRulesScheduler
 import com.ikar.assistant.security.YaraForgeRulesStatus
+import com.ikar.assistant.security.PublicIntelScheduler
+import com.ikar.assistant.security.PublicIntelStore
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -114,6 +116,8 @@ class MainActivity : FlutterActivity() {
             startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
             startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
             startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
+            startupStep("public_intel_daily_schedule") { PublicIntelScheduler.enable(this) }
+            startupStep("public_intel_initial_sync") { PublicIntelScheduler.updateNow(this) }
             startupStep("abusech_shared_credentials_and_updates") {
                 // Reuse a previously saved encrypted key from any feed; never prompt at startup.
                 AbuseChCredentialBridge.updateAll(this)
@@ -309,6 +313,16 @@ class MainActivity : FlutterActivity() {
                 "syncDeviceTelemetry" -> {
                     DeviceTelemetryScheduler.syncNow(this)
                     respond(result, mapOf("queued" to true, "intervalMinutes" to 15))
+                }
+                "getPublicIntelStatus" -> respond(result, mapOf(
+                    "hashCount" to PublicIntelStore.hashCount(this),
+                    "cveCount" to PublicIntelStore.cveCount(this),
+                    "generatedAt" to PublicIntelStore.generatedAt(this),
+                    "status" to PublicIntelStore.status(this)
+                ))
+                "syncPublicIntelNow" -> {
+                    PublicIntelScheduler.updateNow(this)
+                    respond(result, mapOf("queued" to true, "status" to PublicIntelStore.status(this)))
                 }
                 "getBase44TelemetryStatus" -> {
                     val prefs = getSharedPreferences("ikar_base44_telemetry", MODE_PRIVATE)
