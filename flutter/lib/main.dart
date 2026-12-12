@@ -1169,6 +1169,8 @@ class DiagnosticPage extends StatelessWidget {
           _row('Version IKAR', '${device['appVersion']}'),
           _row('ABI', (device['supportedAbis'] as List).join(', ')),
           const SizedBox(height: 16),
+          const _Base44PairingCard(),
+          const SizedBox(height: 16),
           const Text('MOTEURS ET AUTORISATIONS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('YARA natif', security['yaraNativeAvailable'] == true ? 'Disponible' : 'Indisponible'),
           _row('Fichiers de règles YARA', '${security['yaraRuleFiles']}'),
@@ -1596,5 +1598,75 @@ class _AssistantChatPageState extends State<AssistantChatPage> {
         ]),
       ),
     ])),
+  );
+}
+
+class _Base44PairingCard extends StatefulWidget {
+  const _Base44PairingCard();
+
+  @override
+  State<_Base44PairingCard> createState() => _Base44PairingCardState();
+}
+
+class _Base44PairingCardState extends State<_Base44PairingCard> {
+  final _code = TextEditingController();
+  bool _busy = false;
+  String _message = 'Génère un code temporaire dans le tableau de bord Base44, puis saisis-le ici.';
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pair() async {
+    if (_busy) return;
+    setState(() { _busy = true; _message = 'Appairage en cours…'; });
+    try {
+      final result = await callNative('pairBase44Device', {'code': _code.text.trim()});
+      if (!mounted) return;
+      setState(() { _message = result['message']?.toString() ?? 'Appareil appairé.'; _code.clear(); });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _message = error.toString().replaceFirst('Exception: ', ''); });
+    } finally {
+      if (mounted) setState(() { _busy = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: panel,
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('CONNEXION AU TABLEAU DE BORD BASE44', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        const Text('Le code est à usage unique et expire après 10 minutes. Le jeton propre à cet appareil est ensuite chiffré avec Android Keystore.', style: TextStyle(color: muted, height: 1.35)),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _code,
+          keyboardType: TextInputType.number,
+          maxLength: 10,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(
+            labelText: 'Code d’appairage à 10 chiffres',
+            counterText: '',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _busy ? null : _pair,
+            icon: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.link),
+            label: Text(_busy ? 'Appairage…' : 'Connecter IKAR à Base44'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(_message, style: const TextStyle(color: muted, height: 1.3)),
+      ]),
+    ),
   );
 }

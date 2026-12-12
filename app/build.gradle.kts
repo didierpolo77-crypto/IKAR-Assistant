@@ -25,6 +25,7 @@ android {
 
     defaultConfig {
         val firebaseWebApiKey = (project.findProperty("FIREBASE_WEB_API_KEY") as String?) ?: System.getenv("FIREBASE_WEB_API_KEY") ?: ""
+        val base44ApiBaseUrl = (project.findProperty("BASE44_API_BASE_URL") as String?) ?: System.getenv("BASE44_API_BASE_URL") ?: "https://ikar-assistant-supervision-40364131.base44.app"
         applicationId = "com.ikar.assistant"
         // Hev 2.20.0 declares API 29 as its minimum. This also matches the
         // Android Q+ API used for reliable per-flow UID attribution.

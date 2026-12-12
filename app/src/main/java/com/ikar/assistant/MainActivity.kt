@@ -28,6 +28,7 @@ import com.ikar.assistant.security.FileQuarantineStore
 import com.ikar.assistant.security.FileScanner
 import com.ikar.assistant.security.FirewallTelemetryStore
 import com.ikar.assistant.security.DeviceTelemetryScheduler
+import com.ikar.assistant.security.IkarBase44DeviceSession
 import com.ikar.assistant.security.HevNativeFlowCallback
 import com.ikar.assistant.security.HevSocks5TunnelBridge
 import com.ikar.assistant.security.FolderAuditScheduler
@@ -310,6 +311,21 @@ class MainActivity : FlutterActivity() {
                     else { saveProtectionSettings(settings); respond(result, protectionSettings()) }
                 }
                 "getDeviceInfo" -> respond(result, deviceInfo())
+                "pairBase44Device" -> {
+                    val code = call.argument<String>("code").orEmpty()
+                    io.execute {
+                        val paired = runCatching { IkarBase44DeviceSession.pair(this, code) }
+                        mainHandler.post {
+                            paired.onSuccess {
+                                DeviceTelemetryScheduler.enable(this)
+                                DeviceTelemetryScheduler.syncNow(this)
+                                respond(result, it)
+                            }.onFailure { error ->
+                                fail(result, "BASE44_PAIRING_FAILED", error.localizedMessage ?: "Appairage Base44 impossible.")
+                            }
+                        }
+                    }
+                }
                 "syncDeviceTelemetry" -> {
                     DeviceTelemetryScheduler.syncNow(this)
                     respond(result, mapOf("queued" to true, "intervalMinutes" to 15))
@@ -330,7 +346,8 @@ class MainActivity : FlutterActivity() {
                         "lastSuccessAt" to prefs.getLong("last_success_at", 0L),
                         "lastAttemptAt" to prefs.getLong("last_attempt_at", 0L),
                         "status" to (prefs.getString("last_status", "Pas encore synchronisé.") ?: "Pas encore synchronisé."),
-                        "deviceId" to (prefs.getString("last_device_id", "") ?: "")
+                        "deviceId" to (prefs.getString("last_device_id", "") ?: ""),
+                        "paired" to (IkarBase44DeviceSession.readToken(this) != null)
                     ))
                 }
                 "executeAgentAction" -> {
