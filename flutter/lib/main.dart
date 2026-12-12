@@ -79,10 +79,11 @@ class _DashboardPageState extends State<DashboardPage> {
       _safe('getStartupDiagnostics'),
       _safe('getYaraDatabaseStatus'),
       _safe('getRuntimeAccessStatus'),
+      _safe('getPublicIntelStatus'),
     ]);
     return {'security': values[0], 'firewall': values[1], 'downloads': values[2],
       'storage': values[3], 'notifications': values[4], 'startup': values[5],
-      'yara': values[6], 'runtime': values[7]};
+      'yara': values[6], 'runtime': values[7], 'publicIntel': values[8]};
   }
 
   @override
@@ -127,6 +128,7 @@ class _DashboardPageState extends State<DashboardPage> {
               final notifications = data?['notifications'] as Map<String, dynamic>? ?? {};
               final startup = data?['startup'] as Map<String, dynamic>? ?? {};
               final yara = data?['yara'] as Map<String, dynamic>? ?? {};
+              final publicIntel = data?['publicIntel'] as Map<String, dynamic>? ?? {};
               final issues = <String>[];
               if (firewall['dnsFirewallRunning'] != true) issues.add('Pare-feu désactivé');
               if (downloads['enabled'] != true) issues.add('Surveillance des téléchargements inactive');
@@ -134,6 +136,7 @@ class _DashboardPageState extends State<DashboardPage> {
               if (storage['allFilesAccessGranted'] != true && storage['treeUriGranted'] != true) issues.add('Accès stockage limité');
               if (security['antivirusScheduled'] != true) issues.add('Analyses antivirus non programmées');
               if (yara['installed'] != true) issues.add('Base YARA Forge Full non installée ou non validée');
+              if (((publicIntel['hashCount'] as num?)?.toInt() ?? 0) == 0) issues.add('Catalogue public en attente de synchronisation');
               final startupErrors = (startup['bootFailureCount'] as num?)?.toInt() ?? 0;
               if (startupErrors > 0) issues.add('$startupErrors erreur(s) au démarrage');
               final failed = data == null || data.values.any((v) => v is Map && v.containsKey('_error'));
@@ -170,6 +173,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       _statusChip('Antivirus planifié', security['antivirusScheduled'] == true),
                       _statusChip('YARA Forge Full', yara['installed'] == true),
+                      _statusChip('Empreintes publiques', ((publicIntel['hashCount'] as num?)?.toInt() ?? 0) > 0),
                       _statusChip('Pare-feu', firewall['dnsFirewallRunning'] == true),
                       _statusChip('Téléchargements', downloads['enabled'] == true),
                       _statusChip('Notifications', notifications['accessEnabled'] == true),
@@ -1074,9 +1078,10 @@ class DiagnosticPage extends StatelessWidget {
     final downloads = await callNative('getDownloadMonitoringStatus');
     final storage = await callNative('getStorageAccessStatus');
     final threatIntel = await callNative('getThreatIntelStatus');
+    final publicIntel = await callNative('getPublicIntelStatus');
     final runtime = await callNative('getRuntimeAccessStatus');
     final startup = await callNative('getStartupDiagnostics');
-    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'threatIntel': threatIntel, 'runtime': runtime, 'startup': startup};
+    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'threatIntel': threatIntel, 'publicIntel': publicIntel, 'runtime': runtime, 'startup': startup};
   }
 
   @override
@@ -1099,6 +1104,7 @@ class DiagnosticPage extends StatelessWidget {
         final downloads = d['downloads'] as Map<String, dynamic>;
         final storage = d['storage'] as Map<String, dynamic>;
         final threatIntel = d['threatIntel'] as Map<String, dynamic>;
+        final publicIntel = d['publicIntel'] as Map<String, dynamic>;
         final runtime = d['runtime'] as Map<String, dynamic>;
         final startup = d['startup'] as Map<String, dynamic>;
         final lastFailure = (startup['lastFailedStep'] as String? ?? '').trim();
@@ -1184,6 +1190,17 @@ class DiagnosticPage extends StatelessWidget {
             await native.invokeMethod('updateYaraDatabaseNow');
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mise à jour YARA Forge Full programmée. Actualise le diagnostic après son exécution.')));
           }, icon: const Icon(Icons.sync), label: const Text('Actualiser la base YARA Forge')),
+          const SizedBox(height: 16),
+          const SizedBox(height: 16),
+          const Text('CATALOGUE PUBLIC HORS LIGNE', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _row('Empreintes Aprensec/TweetFeed', '${publicIntel['hashCount'] ?? 0}'),
+          _row('Vulnérabilités CISA KEV (CVE)', '${publicIntel['cveCount'] ?? 0}'),
+          _row('Dernière génération du miroir', (publicIntel['generatedAt'] as String?)?.isNotEmpty == true ? '${publicIntel['generatedAt']}' : 'Pas encore synchronisé'),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${publicIntel['status'] ?? 'État du catalogue indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
+          FilledButton.icon(onPressed: () async {
+            await native.invokeMethod('syncPublicIntelNow');
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation du catalogue public programmée. Actualise le diagnostic après son exécution.')));
+          }, icon: const Icon(Icons.sync), label: const Text('Actualiser le catalogue public')),
           const SizedBox(height: 16),
           const Text('BASE LOCALE MALWAREBAZAAR', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Empreintes SHA-256 locales', '${threatIntel['malwareBazaarCount'] ?? 0}'),

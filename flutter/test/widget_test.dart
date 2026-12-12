@@ -85,6 +85,8 @@ void main() {
             'allFilesAccessGranted': false,
             'backgroundPolicy': 'WorkManager',
           }};
+        case 'getPublicIntelStatus':
+          return {'ok': true, 'data': {'hashCount': 0, 'cveCount': 0, 'generatedAt': '', 'status': 'Catalogue de test'}};
         case 'getThreatIntelStatus':
           return {'ok': true, 'data': {
             'malwareBazaarCount': 0, 'malwareBazaarLastSync': 0,
@@ -292,6 +294,8 @@ void main() {
           return {'ok': true, 'data': {'enabled': false}};
         case 'getStorageAccessStatus':
           return {'ok': true, 'data': {'allFilesAccessGranted': false, 'treeUriGranted': false}};
+        case 'getPublicIntelStatus':
+          return {'ok': true, 'data': {'hashCount': 0, 'cveCount': 0, 'status': 'pending'}};
         case 'getThreatIntelStatus':
           return {'ok': true, 'data': {'malwareBazaarCount': 0, 'urlhausUrlCount': 0, 'urlhausHashCount': 0, 'threatFoxCount': 0, 'threatFoxActiveCount': 0}};
         case 'getRuntimeAccessStatus':
