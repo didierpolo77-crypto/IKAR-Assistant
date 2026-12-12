@@ -25,7 +25,7 @@ YARA Forge curates and standardizes rules from vetted upstream repositories. Rul
 - The native engine compiles the active rule directory once per rules generation and reuses the compiled rules for subsequent file scans.
 - If libyara is unavailable, the app explicitly reports that it is using the limited Kotlin YARA-compatible fallback; it does not label that fallback as official YARA.
 - File scanning remains read-only. A YARA match is an indicator that requires review, not proof by itself that a file is malicious.
-- The existing 16 MiB YARA file-scan limit and 20-second native scan timeout remain in place for ARM32 safety.
+- Native YARA scans the selected file by path without an artificial 16 MiB file-size cutoff. The native scan timeout remains 20 seconds as an ARM32 responsiveness safeguard.
 - The app does not inspect all private files of other apps on non-rooted Android devices.
 
 ## Important limitations
