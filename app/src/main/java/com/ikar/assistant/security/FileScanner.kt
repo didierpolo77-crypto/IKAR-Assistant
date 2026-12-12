@@ -93,6 +93,8 @@ object FileScanner {
         try {
             var total = 0L
             val digest = MessageDigest.getInstance("SHA-256")
+            val sha1Digest = MessageDigest.getInstance("SHA-1")
+            val md5Digest = MessageDigest.getInstance("MD5")
             resolver.openInputStream(uri)?.use { input ->
                 temp.outputStream().buffered().use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -107,6 +109,8 @@ object FileScanner {
                             throw IllegalStateException("Espace temporaire insuffisant : analyse interrompue pour protéger le stockage.")
                         }
                         digest.update(buffer, 0, count)
+                        sha1Digest.update(buffer, 0, count)
+                        md5Digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                     }
                 }
@@ -114,6 +118,12 @@ object FileScanner {
 
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
             val indicators = mutableListOf<String>()
+            val sha1Hash = sha1Digest.digest().joinToString("") { "%02x".format(it) }
+            val md5Hash = md5Digest.digest().joinToString("") { "%02x".format(it) }
+            for ((algorithm, value) in listOf("sha256" to hash, "sha1" to sha1Hash, "md5" to md5Hash)) {
+                val match = PublicIntelStore.containsHash(context, algorithm, value) ?: continue
+                indicators += "Correspondance catalogue public hors ligne (${match.sources}, ${match.algorithm.uppercase()}): indicateur à examiner, pas preuve suffisante d’infection."
+            }
             val knownPayloadIndicator = ThreatIntelStore.isKnownSha256(context, hash)
             if (knownPayloadIndicator) {
                 indicators += "Empreinte SHA-256 présente dans le flux URLhaus de payloads collectés : indicateur à examiner, pas preuve suffisante d'infection."
@@ -247,6 +257,7 @@ object FileScanner {
             )
             val engines = buildList {
                 add("SHA-256")
+                add("Catalogue public Aprensec/TweetFeed (${PublicIntelStore.hashCount(context)} empreintes locales; ${PublicIntelStore.cveCount(context)} CVE; ${PublicIntelStore.status(context)})")
                 add(when {
                     usingOfficialYara -> "libyara 4.5.0 officiel ARMv7 exécuté (${yaraMatches.size} règle(s) déclenchée(s))"
                     else -> "Moteur Kotlin YARA-compatible (sous-ensemble, lecture en flux) exécuté (${yaraMatches.size} règle(s)); seules les règles intégrées sont analysées : YARA Forge nécessite libyara natif. Libyara indisponible : ${nativeYara.error ?: "raison inconnue"}"
