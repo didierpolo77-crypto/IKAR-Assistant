@@ -11,8 +11,9 @@ YARA Forge curates and standardizes rules from vetted upstream repositories. Rul
 - A one-time update is queued when IKAR starts.
 - A periodic WorkManager job checks for new releases every 24 hours when a network is available.
 - The Antivirus local files card also exposes **Actualiser la base YARA Forge**.
-- IKAR reads the latest release metadata over HTTPS, selects only the official Full asset, checks the declared archive size and SHA-256 digest, and rejects unexpected URLs.
-- The ZIP extractor rejects path traversal, oversized entries, excessive file counts, and expanded archives larger than 128 MiB.
+- IKAR reads the latest release metadata over HTTPS, selects only the official Full asset, streams the ZIP to temporary storage, and verifies the published byte size and SHA-256 digest before extraction.
+- The ZIP extractor rejects path traversal and checks actual free disk space while extracting. There is no fixed archive-size, expanded-size, rule-file-count, or per-rule-file ceiling; a small disk reserve is preserved for Android.
+- Downloads and extraction use bounded memory buffers rather than loading the complete ZIP or individual rule files into RAM.
 - Only YARA rule files and documentation/license metadata are extracted.
 - The candidate rule directory is compiled with the bundled official libyara JNI engine linked with static OpenSSL 3.5.9 for the PE and hash modules before it can replace the active database. IKAR's own bundled starter rules are retained in a separate namespace alongside the YARA Forge community rules.
 - Activation uses a staging directory and a previous-directory rollback. An invalid or incomplete update must not replace the last working rules.
