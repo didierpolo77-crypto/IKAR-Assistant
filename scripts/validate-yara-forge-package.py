@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix="ikar-yara-forge-") as temporary:
     rule_files = []
     with zipfile.ZipFile(archive_path) as package:
         for entry in package.infolist():
-            name = entry.filename.replace("\\\\", "/")
+            name = entry.filename.replace(chr(92), "/")
             path = pathlib.PurePosixPath(name)
             if path.is_absolute() or any(part in ("", "..") for part in path.parts):
                 raise SystemExit(f"Unsafe path in YARA Forge archive: {name!r}")
