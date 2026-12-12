@@ -21,7 +21,6 @@ import io.flutter.plugin.common.MethodChannel
 import com.ikar.assistant.ai.OfflineChatEngine
 import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.ActionSafetyPolicy
-import com.ikar.assistant.security.AbuseChCredentialBridge
 import com.ikar.assistant.security.AppNetworkUsageMonitor
 import com.ikar.assistant.security.AntivirusScanHistory
 import com.ikar.assistant.security.FileQuarantineStore
@@ -99,7 +98,8 @@ class MainActivity : FlutterActivity() {
         // Defer optional/native subsystems and WorkManager/network scheduling until
         // after Flutter's first frame. A slow provider, native init, or OEM scheduler
         // must not block Activity.onCreate and make the launcher appear to crash.
-        startupIo.execute {
+        mainHandler.postDelayed({
+            startupIo.execute {
             startupStep("native_yara") { NativeYaraEngine.initialize() }
             startupStep("installed_app_scan_schedule") {
                 val frequency = protectionSettings()["scanFrequency"] as String
@@ -122,7 +122,8 @@ class MainActivity : FlutterActivity() {
             startupStep("public_intel_daily_schedule") { PublicIntelScheduler.enable(this) }
             startupStep("public_intel_initial_sync") { PublicIntelScheduler.updateNow(this) }
             // Abuse.ch feeds were retired from the IKAR data plan; no network update is started here.
-        }
+            }
+        }, 1200L)
     }
 
     /**
