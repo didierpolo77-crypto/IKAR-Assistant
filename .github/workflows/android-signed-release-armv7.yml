@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - feature/android-signed-release-armv7
+  pull_request:
+    branches:
+      - feature/android-public-intel-offline
   workflow_dispatch:
 
 permissions:
