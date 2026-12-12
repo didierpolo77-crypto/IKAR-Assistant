@@ -68,7 +68,19 @@ object FileScanner {
             } ?: throw IllegalStateException("Impossible de lire ce fichier.")
 
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            val sha1 = digestFile(temp, "SHA-1")
+            val md5 = digestFile(temp, "MD5")
             val indicators = mutableListOf<String>()
+            val publicMatches = listOf(
+                "sha256" to hash,
+                "sha1" to sha1,
+                "md5" to md5
+            ).mapNotNull { (algorithm, value) ->
+                PublicIntelStore.containsHash(context, algorithm, value)
+            }
+            publicMatches.forEach { match ->
+                indicators += "Empreinte ${match.algorithm.uppercase()} présente dans le catalogue public (${match.sources}) — indicateur à examiner, aucun blocage automatique."
+            }
             val knownPayloadIndicator = ThreatIntelStore.isKnownSha256(context, hash)
             if (knownPayloadIndicator) {
                 indicators += "Empreinte SHA-256 présente dans le flux URLhaus de payloads collectés : indicateur à examiner, pas preuve suffisante d'infection."
@@ -176,6 +188,7 @@ object FileScanner {
                 add("URLhaus SHA-256 (${if (ThreatIntelStore.hashCount(context) > 0) "base présente" else "base absente"})")
                 add("ClamAV : ${clamAvStatus.detail}")
                 add("Base YARA Forge : ${YaraForgeRulesStatus.status(context)}")
+                add("Catalogue public hors ligne : ${PublicIntelStore.hashCount(context)} empreintes, ${PublicIntelStore.cveCount(context)} CVE — ${PublicIntelStore.status(context)}")
             }
             AntivirusScanHistory.record(context, name, hash, verdict, engines)
             val updateAssessment = if (isApk && packageName != null) {
@@ -202,6 +215,19 @@ object FileScanner {
             temp.delete()
         }
     }
+    private fun digestFile(file: File, algorithm: String): String {
+        val digest = MessageDigest.getInstance(algorithm)
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun assessUpdateCompatibility(context: Context, apkPath: String, candidatePackage: String): String {
         if (candidatePackage != context.packageName) {
             return "Cet APK n'est pas une mise à jour de cette installation IKAR (identifiant de paquet différent)."

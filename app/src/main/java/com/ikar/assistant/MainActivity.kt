@@ -94,6 +94,8 @@ import com.ikar.assistant.security.MalwareBazaarIntelStore
 import com.ikar.assistant.security.MalwareBazaarSyncScheduler
 import com.ikar.assistant.security.YaraForgeRulesScheduler
 import com.ikar.assistant.security.YaraForgeRulesStatus
+import com.ikar.assistant.security.PublicIntelScheduler
+import com.ikar.assistant.security.PublicIntelStore
 import com.ikar.assistant.security.ThreatIntelScheduler
 import com.ikar.assistant.security.IkarDnsFirewallService
 import com.ikar.assistant.security.SharedStorageBehaviorMonitor
@@ -135,6 +137,8 @@ class MainActivity : ComponentActivity() {
         com.ikar.assistant.security.NativeYaraEngine.initialize()
         com.ikar.assistant.security.YaraForgeRulesScheduler.enable(this)
         com.ikar.assistant.security.YaraForgeRulesScheduler.updateNow(this)
+        PublicIntelScheduler.enable(this)
+        PublicIntelScheduler.updateNow(this)
         MalwareBazaarSyncScheduler.enable(this)
         if (MalwareBazaarStore.hasAuthKey(this)) MalwareBazaarSyncScheduler.updateNow(this)
         createNotificationChannel()
