@@ -32,6 +32,12 @@ object YaraForgeRulesStatus {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("version", "") ?: ""
     fun ruleFileCount(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("rule_files", 0)
+    fun ruleCount(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("rule_count", 0)
+    fun stringCount(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("string_count", 0)
+    fun updatedAt(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("updated_at", 0L)
 }
 
 object YaraForgeRulesScheduler {
@@ -129,13 +135,18 @@ class YaraForgeUpdateWorker(
             }
             activated = true
 
-            val validatedFiles = validation.removePrefix("OK:").toIntOrNull() ?: extracted
+            val validationStats = validation.removePrefix("OK:").split(":")
+            val validatedFiles = validationStats.getOrNull(0)?.toIntOrNull() ?: extracted
+            val validatedRules = validationStats.getOrNull(1)?.toIntOrNull() ?: 0
+            val validatedStrings = validationStats.getOrNull(2)?.toIntOrNull() ?: 0
             prefs.edit()
                 .putString("version", tag)
                 .putInt("rule_files", validatedFiles)
+                .putInt("rule_count", validatedRules)
+                .putInt("string_count", validatedStrings)
                 .putLong("updated_at", System.currentTimeMillis())
                 .putString("sha256", expectedDigest)
-                .putString("status", "Base YARA Forge $tag installée et validée par libyara : $validatedFiles fichiers de règles.")
+                .putString("status", "YARA Forge $tag : $validatedRules règles, $validatedStrings chaînes, $validatedFiles fichiers validés par libyara.")
                 .apply()
             Result.success()
         } catch (error: java.io.IOException) {
@@ -168,7 +179,7 @@ class YaraForgeUpdateWorker(
         try {
             val status = connection.responseCode
             if (status !in 200..299) throw java.io.IOException("HTTP $status")
-            val contentLength = connection.getHeaderFieldLong("Content-Length", -1L)
+            val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
             if (contentLength >= 0L && contentLength != expectedSize) {
                 throw java.io.IOException("Taille annoncée différente des métadonnées GitHub")
             }
