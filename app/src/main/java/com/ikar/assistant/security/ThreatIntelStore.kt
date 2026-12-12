@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
 import java.net.URI
+import java.net.IDN
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -20,6 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
  * row limit. The Auth-Key remains encrypted with Android Keystore AES-GCM.
  */
 object ThreatIntelStore {
+    data class HostIndicator(val host: String, val root: Boolean)
     private const val PREFS = "ikar_threat_intel"
     private const val KEY_ALIAS = "ikar_urlhaus_auth_key_v1"
     private const val ENCRYPTED_KEY = "encrypted_auth_key"
@@ -139,23 +141,33 @@ object ThreatIntelStore {
         }.getOrNull()
     }
 
+    /** Backward-compatible safe merge; bounded feeds must never erase unseen URL indicators. */
     fun replaceActiveUrls(context: Context, urls: Set<String>) {
-        val normalized = urls.asSequence().map { it.trim() }
+        mergeActiveUrls(context, urls, emptySet())
+    }
+
+    fun mergeActiveUrls(context: Context, onlineUrls: Set<String>, offlineUrls: Set<String>) {
+        val online = onlineUrls.asSequence().map { it.trim() }
             .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .distinct().toSet()
+        val offline = offlineUrls.asSequence().map { it.trim() }
+            .filter { (it.startsWith("http://") || it.startsWith("https://")) && it !in online }
             .distinct().toList()
         val db = database(context)
         db.beginTransaction()
         try {
-            db.delete("indicators", "kind = ?", arrayOf("url"))
             val now = System.currentTimeMillis()
-            normalized.forEach { putUrl(db, it, now) }
+            online.forEach { putUrl(db, it, now) }
+            offline.forEach { url ->
+                db.delete("indicators", "kind = ? AND indicator = ?", arrayOf("url", url))
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putLong(UPDATED_AT, System.currentTimeMillis())
-            .putInt(COUNT, normalized.size)
+            .putInt(COUNT, indicatorCount(context))
             .apply()
     }
 
@@ -177,6 +189,25 @@ object ThreatIntelStore {
             .apply()
     }
 
+    /** Add recent URLhaus payload hashes without deleting previously learned indicators. */
+    fun mergeKnownSha256(context: Context, hashes: Set<String>) {
+        val normalized = hashes.asSequence().map { it.trim().lowercase() }
+            .filter { it.matches(Regex("[a-f0-9]{64}")) }.distinct().toList()
+        if (normalized.isEmpty()) return
+        val db = database(context)
+        db.beginTransaction()
+        try {
+            val now = System.currentTimeMillis()
+            normalized.forEach { putHash(db, it, now) }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("hash_count", hashCount(context))
+            .apply()
+    }
+
     fun isKnownSha256(context: Context, sha256: String): Boolean {
         val normalized = sha256.trim().lowercase()
         if (!normalized.matches(Regex("[a-f0-9]{64}"))) return false
@@ -190,6 +221,52 @@ object ThreatIntelStore {
         database(context).rawQuery("SELECT COUNT(*) FROM indicators WHERE kind = 'sha256'", null)
             .use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
+    private fun normalizeCustomHost(rawHost: String): String? {
+        val candidate = rawHost.trim().trimEnd('.').lowercase()
+        if (candidate.isBlank() || candidate.contains("://") || candidate.contains('/') ||
+            candidate.contains(':') || candidate.contains('*') || candidate.contains('@')
+        ) return null
+        val ascii = runCatching { IDN.toASCII(candidate, IDN.USE_STD3_ASCII_RULES).lowercase() }.getOrNull()
+            ?: return null
+        if (ascii.length > 253) return null
+        val labels = ascii.split('.')
+        if (labels.any { it.isBlank() || it.length > 63 ||
+                !it.matches(Regex("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")) }
+        ) return null
+        return ascii
+    }
+
+    /** Add an explicit user block rule; root rules also cover subdomains. */
+    fun addCustomBlockedHost(context: Context, rawHost: String): Boolean {
+        val host = normalizeCustomHost(rawHost) ?: return false
+        val db = database(context)
+        val row = ContentValues().apply {
+            put("indicator", "custom:$host")
+            put("kind", "custom_block")
+            put("host", host)
+            put("is_root", 1)
+            put("updated_at", System.currentTimeMillis())
+        }
+        return db.insertWithOnConflict("indicators", null, row, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+    }
+
+    fun removeCustomBlockedHost(context: Context, rawHost: String): Boolean {
+        val host = normalizeCustomHost(rawHost) ?: return false
+        return database(context).delete(
+            "indicators", "kind = ? AND host = ?", arrayOf("custom_block", host)
+        ) > 0
+    }
+
+    fun customBlockedHosts(context: Context): List<String> {
+        val result = mutableListOf<String>()
+        database(context).rawQuery(
+            "SELECT host FROM indicators WHERE kind = 'custom_block' ORDER BY host ASC", null
+        ).use { cursor ->
+            while (cursor.moveToNext()) result += cursor.getString(0)
+        }
+        return result
+    }
+
     fun isKnownMalicious(context: Context, rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
         val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
@@ -201,12 +278,26 @@ object ThreatIntelStore {
         ).use { it.moveToFirst() }
     }
 
+    /** Load a compact immutable snapshot for the packet path; callers must not query SQLite per flow. */
+    fun loadHostIndicators(context: Context): List<HostIndicator> {
+        val result = mutableListOf<HostIndicator>()
+        database(context).rawQuery(
+            "SELECT DISTINCT host, is_root FROM indicators WHERE kind IN ('url', 'custom_block') AND host IS NOT NULL",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += HostIndicator(cursor.getString(0), cursor.getInt(1) == 1)
+            }
+        }
+        return result
+    }
+
     fun isKnownMaliciousHost(context: Context, rawHost: String): Boolean {
         val host = rawHost.trim().trimEnd('.').lowercase()
         if (host.isBlank()) return false
         return database(context).rawQuery(
-            """SELECT 1 FROM indicators WHERE kind = 'url' AND is_root = 1
-                AND (host = ? OR ? LIKE '%.' || host) LIMIT 1""",
+            """SELECT 1 FROM indicators WHERE kind IN ('url', 'custom_block')
+                AND (host = ? OR (is_root = 1 AND ? LIKE '%.' || host)) LIMIT 1""",
             arrayOf(host, host)
         ).use { it.moveToFirst() }
     }

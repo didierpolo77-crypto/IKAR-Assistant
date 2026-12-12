@@ -1,6 +1,7 @@
 package com.ikar.assistant.security
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -69,13 +70,42 @@ object SpywareScanner {
             if (app.packageName == context.packageName) return@mapNotNull null
             val isSystem = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
             val packageInfo = try {
-                pm.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
+                pm.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS or PackageManager.GET_SERVICES)
             } catch (_: Exception) { null }
 
             val requested = packageInfo?.requestedPermissions.orEmpty().toSet()
             val permissionFlags = packageInfo?.requestedPermissionsFlags ?: intArrayOf()
             val reasons = mutableListOf<String>()
             val signalIds = mutableSetOf<String>()
+
+            // Special access is assessed separately from ordinary runtime permissions.
+            // Declaring a capability is not treated as proof that it is actively abused.
+            if (Manifest.permission.SYSTEM_ALERT_WINDOW in requested) {
+                val overlayAllowed = runCatching {
+                    val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+                    appOps.checkOpNoThrow(
+                        AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                        app.uid,
+                        app.packageName
+                    ) == AppOpsManager.MODE_ALLOWED
+                }.getOrDefault(false)
+                reasons += if (overlayAllowed) {
+                    "Autorisation spéciale de superposition (affichage par-dessus les autres applications) accordée"
+                } else {
+                    "L'application déclare pouvoir demander l'affichage par-dessus les autres applications"
+                }
+                if (overlayAllowed) signalIds += "overlay_access"
+            }
+
+            if (Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS in requested) {
+                reasons += "L'application déclare demander une exemption des optimisations de batterie"
+                signalIds += "battery_optimization_exemption_request"
+            }
+
+            if (packageInfo?.services.orEmpty().any { it.permission == Manifest.permission.BIND_VPN_SERVICE }) {
+                reasons += "Service VPN déclaré — son activation nécessite l'accord de l'utilisateur"
+                signalIds += "vpn_service_declared"
+            }
 
             sensitivePermissions.forEach { (permission, rule) ->
                 if (permission in requested) {

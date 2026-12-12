@@ -26,7 +26,10 @@ object ThreatAssessmentEngine {
         "device_admin" to 18,
         "unknown_installer" to 5,
         "debuggable" to 6,
-        "recent_install_burst" to 8
+        "recent_install_burst" to 8,
+        "overlay_access" to 12,
+        "battery_optimization_exemption_request" to 3,
+        "vpn_service_declared" to 2
     )
 
     fun assess(signalIds: Set<String>): ThreatAssessment {
@@ -61,6 +64,17 @@ object ThreatAssessmentEngine {
         if ("background_location" in known && "microphone" in known && "camera" in known) {
             score += 10
             reasons += "Corrélation renforcée : localisation en arrière-plan et deux capteurs sensibles."
+        }
+        if ("overlay_access" in known && "accessibility" in known) {
+            score += 15
+            reasons += "Combinaison sensible : superposition autorisée et service d'accessibilité activé."
+        }
+        if ("overlay_access" in known && "notification_listener" in known) {
+            score += 8
+            reasons += "À examiner : superposition autorisée et accès aux notifications réunis."
+        }
+        if ("vpn_service_declared" in known && "overlay_access" in known) {
+            reasons += "VPN et superposition sont des capacités puissantes, mais leur déclaration seule ne prouve aucun comportement malveillant."
         }
         if ("recent_install_burst" in known && "unknown_installer" in known) {
             score += 10

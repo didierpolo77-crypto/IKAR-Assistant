@@ -47,4 +47,18 @@ class ThreatAssessmentEngineTest {
         assertTrue(result.reasons.any { it.contains("administrateur") })
     }
 
+    @Test
+    fun grantedOverlayAndAccessibilityAreCorrelated() {
+        val result = ThreatAssessmentEngine.assess(setOf("overlay_access", "accessibility"))
+        assertTrue(result.score >= 45)
+        assertTrue(result.reasons.any { it.contains("superposition") })
+    }
+
+    @Test
+    fun merelyDeclaredVpnServiceHasVeryLowWeight() {
+        val result = ThreatAssessmentEngine.assess(setOf("vpn_service_declared"))
+        assertEquals(2, result.score)
+        assertEquals("Faible", result.level)
+    }
+
 }

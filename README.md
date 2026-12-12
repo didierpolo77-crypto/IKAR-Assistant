@@ -111,3 +111,14 @@ Décision : ne pas remplacer aveuglément YARA/ClamAV par une bibliothèque non 
 ## Catalogue des moteurs antivirus
 
 Le comparatif détaillé des moteurs envisageables, de leurs licences, de leurs limites ARM32 Android et du plan d'intégration est maintenu dans [docs/ANTIVIRUS_ENGINE_CATALOG.md](docs/ANTIVIRUS_ENGINE_CATALOG.md). Le principe reste de ne déclarer un moteur actif qu'après compilation pour l'ABI cible et test réel d'initialisation et de détection sur appareil.
+
+
+## ThreatFox — base IOC locale séparée
+
+- Intégration du flux communautaire ThreatFox `get_iocs` sur une fenêtre de 7 jours, avec synchronisation quotidienne via WorkManager et relance en cas d'erreur réseau.
+- Auth-Key ThreatFox chiffrée avec AES-GCM et Android Keystore ; elle reste distincte des clés MalwareBazaar et URLhaus.
+- Base SQLite indépendante, indexée par valeur et date d'expiration ; déduplication par identifiant IOC et fusion sans suppression des anciennes entrées à chaque synchronisation.
+- Conservation locale des métadonnées IOC (type, famille de malware, confiance, dates, tags et référence). Aucun échantillon binaire malveillant n'est téléchargé ni stocké.
+- Les IOC locaux sont marqués expirés après six mois pour éviter de traiter indéfiniment une ancienne adresse ou un ancien domaine comme une menace active. La fenêtre API de 7 jours concerne les nouvelles données récupérées ; la base locale peut contenir plus d'entrées au fil des synchronisations.
+- Le diagnostic affiche le nombre d'IOC conservés, le nombre non expiré, l'état de synchronisation et la configuration de la clé.
+- La compilation CI et les tests doivent encore confirmer l'intégration complète ; aucun test réseau réel ni test sur appareil n'est présumé.

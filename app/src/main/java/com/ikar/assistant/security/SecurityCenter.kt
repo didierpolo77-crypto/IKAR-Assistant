@@ -7,6 +7,7 @@ import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -115,16 +116,34 @@ object SecurityCenter {
      * with the previous user-authorized scan; it is not a real-time filesystem monitor.
      */
     fun auditFolder(context: Context, treeUri: Uri): FolderRiskReport {
-        val root = DocumentFile.fromTreeUri(context, treeUri)
-            ?: return FolderRiskReport(0, 0, emptyList(), "Dossier inaccessible.")
+        val root = if (treeUri.scheme == "file") {
+            treeUri.path?.let { DocumentFile.fromFile(File(it)) }
+        } else {
+            DocumentFile.fromTreeUri(context, treeUri)
+        } ?: return FolderRiskReport(0, 0, emptyList(), "Dossier inaccessible.")
         val current = JSONObject()
         val suspicious = mutableListOf<String>()
         var inspected = 0
-        fun walk(dir: DocumentFile, depth: Int) {
-            if (depth > 8 || inspected >= 1500) return
-            dir.listFiles().forEach { file ->
-                if (inspected >= 1500) return@forEach
-                if (file.isDirectory) walk(file, depth + 1) else if (file.isFile) {
+        // Iterative traversal: no fixed depth or 1,500-file ceiling. Track document
+        // URIs to avoid loops from unusual document providers, and mark unreadable
+        // directories so a partial walk is never mistaken for a complete baseline.
+        val pendingDirectories = java.util.ArrayDeque<DocumentFile>()
+        val visitedDirectories = mutableSetOf<String>()
+        val unreadableDirectories = mutableListOf<String>()
+        pendingDirectories.add(root)
+        while (pendingDirectories.isNotEmpty()) {
+            val dir = pendingDirectories.removeFirst()
+            if (!visitedDirectories.add(dir.uri.normalizeScheme().toString())) continue
+            val children = try {
+                dir.listFiles()
+            } catch (error: Exception) {
+                unreadableDirectories += "${dir.name ?: dir.uri.lastPathSegment ?: "dossier sans nom"} : ${error.localizedMessage ?: error.javaClass.simpleName}"
+                continue
+            }
+            children.forEach { file ->
+                if (file.isDirectory) {
+                    pendingDirectories.addLast(file)
+                } else if (file.isFile) {
                     inspected++
                     val name = file.name ?: "fichier"
                     val key = file.uri.toString()
@@ -140,7 +159,6 @@ object SecurityCenter {
                 }
             }
         }
-        walk(root, 0)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val folderSnapshotKey = snapshotKey(treeUri)
         val oldText = prefs.getString(folderSnapshotKey, null)
@@ -167,17 +185,22 @@ object SecurityCenter {
         }
         val changed = added + modified + removed
         val baselineExists = oldText != null
-        val alert = baselineExists && (
-            suspicious.isNotEmpty() || removed >= 10 || modified >= 20 ||
-                changed >= 30 || (inspected > 0 && changed >= 15 && changed * 100 / inspected >= 20)
+        val behavior = RansomwareActivityPolicy.assess(
+            baselineExists = baselineExists && unreadableDirectories.isEmpty(),
+            inspected = inspected,
+            added = added,
+            modified = modified,
+            removed = removed,
+            suspiciousNames = suspicious
         )
-        prefs.edit().putString(folderSnapshotKey, current.toString()).apply()
-        val message = when {
-            !baselineExists -> "Référence créée. Les prochains audits compareront les ajouts, modifications et suppressions."
-            suspicious.isNotEmpty() -> "ALERTE : extension associée à un chiffrement suspect détectée. Vérifie les fichiers sans les ouvrir."
-            alert -> "ALERTE : volume inhabituel de changements détecté. IKAR ne peut pas confirmer un ransomware ; vérifie immédiatement les fichiers et sauvegardes."
-            else -> "Aucun changement massif détecté lors de cet audit."
+        val alert = behavior.alert || unreadableDirectories.isNotEmpty()
+        // Never replace a complete baseline with a partial snapshot: that would
+        // create false mass-removal alerts on the next successful scan.
+        if (unreadableDirectories.isEmpty()) {
+            prefs.edit().putString(folderSnapshotKey, current.toString()).apply()
         }
+        val message = if (unreadableDirectories.isEmpty()) behavior.message
+            else "${behavior.message} Analyse partielle : ${unreadableDirectories.size} dossier(s) n'ont pas pu être lus ; référence précédente conservée."
         return FolderRiskReport(
             inspected, changed, suspicious.distinct().take(20), message,
             added = added, modified = modified, removed = removed, alert = alert
