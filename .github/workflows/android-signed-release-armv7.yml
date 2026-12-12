@@ -54,6 +54,8 @@ jobs:
         run: bash scripts/build-libyara-android-armv7.sh
 
       - name: Validate YARA Forge Full rules
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           git clone --depth 1 --branch v4.5.0 https://github.com/VirusTotal/yara.git /tmp/yara-host
           cd /tmp/yara-host
