@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Fetch, verify and compile the latest YARA Forge Full package with YARA 4.5.0."""
+"""Fetch, stream-verify and compile the latest YARA Forge Full package with YARA 4.5.0."""
 import hashlib
 import json
-import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,32 +34,41 @@ asset = next(
 if not asset:
     raise SystemExit("YARA Forge Full ZIP asset is missing")
 expected_digest = (asset.get("digest") or "").removeprefix("sha256:").lower()
-if len(expected_digest) != 64:
-    raise SystemExit("YARA Forge asset has no SHA-256 digest")
-if asset.get("size", 0) <= 0 or asset["size"] > 10 * 1024 * 1024:
-    raise SystemExit("YARA Forge archive size is outside the allowed limit")
-
-download = urllib.request.Request(asset["browser_download_url"], headers=headers)
-with urllib.request.urlopen(download, timeout=60) as response:
-    archive = response.read(10 * 1024 * 1024 + 1)
-if len(archive) != asset["size"] or len(archive) > 10 * 1024 * 1024:
-    raise SystemExit("YARA Forge archive size mismatch")
-actual_digest = hashlib.sha256(archive).hexdigest()
-if actual_digest != expected_digest:
-    raise SystemExit("YARA Forge archive SHA-256 mismatch")
+expected_size = int(asset.get("size") or 0)
+if len(expected_digest) != 64 or expected_size <= 0:
+    raise SystemExit("YARA Forge asset has no valid SHA-256 digest or size")
 
 with tempfile.TemporaryDirectory(prefix="ikar-yara-forge-") as temporary:
     root = pathlib.Path(temporary).resolve()
+    archive_path = root / "yara-forge-rules-full.zip"
+    download = urllib.request.Request(asset["browser_download_url"], headers=headers)
+    digest = hashlib.sha256()
+    downloaded = 0
+    with urllib.request.urlopen(download, timeout=90) as response, archive_path.open("wb") as output:
+        content_length = response.headers.get("Content-Length")
+        if content_length and int(content_length) != expected_size:
+            raise SystemExit("YARA Forge HTTP Content-Length differs from release metadata")
+        while True:
+            chunk = response.read(64 * 1024)
+            if not chunk:
+                break
+            downloaded += len(chunk)
+            if downloaded > expected_size:
+                raise SystemExit("YARA Forge download exceeds release metadata size")
+            digest.update(chunk)
+            output.write(chunk)
+    if downloaded != expected_size:
+        raise SystemExit("YARA Forge archive size mismatch")
+    actual_digest = digest.hexdigest()
+    if actual_digest != expected_digest:
+        raise SystemExit("YARA Forge archive SHA-256 mismatch")
+
     rules_root = root / "rules"
     rules_root.mkdir()
     rule_files = []
-    expanded = 0
-    with zipfile.ZipFile(__import__("io").BytesIO(archive)) as package:
-        entries = package.infolist()
-        if len(entries) > 15000:
-            raise SystemExit("YARA Forge archive contains too many entries")
-        for entry in entries:
-            name = entry.filename.replace("\\", "/")
+    with zipfile.ZipFile(archive_path) as package:
+        for entry in package.infolist():
+            name = entry.filename.replace(chr(92), "/")
             path = pathlib.PurePosixPath(name)
             if path.is_absolute() or any(part in ("", "..") for part in path.parts):
                 raise SystemExit(f"Unsafe path in YARA Forge archive: {name!r}")
@@ -72,14 +81,17 @@ with tempfile.TemporaryDirectory(prefix="ikar-yara-forge-") as temporary:
                 ".yml", ".yaml", ".license", ".licence", ".toml"
             } and not is_license_file:
                 continue
-            if entry.file_size > 32 * 1024 * 1024:
-                raise SystemExit(f"YARA Forge entry exceeds 32 MiB: {name}")
-            expanded += entry.file_size
-            if expanded > 128 * 1024 * 1024:
-                raise SystemExit("YARA Forge expanded archive exceeds 128 MiB")
             target = rules_root.joinpath(*path.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(package.read(entry))
+            with package.open(entry) as source, target.open("wb") as output:
+                while True:
+                    chunk = source.read(64 * 1024)
+                    if not chunk:
+                        break
+                    # Preserve a disk reserve for the runner; do not cap rule count or database size.
+                    if shutil.disk_usage(rules_root).free < 128 * 1024 * 1024:
+                        raise SystemExit("Insufficient free disk space while extracting YARA Forge")
+                    output.write(chunk)
             if suffix in (".yar", ".yara"):
                 rule_files.append(target)
 
