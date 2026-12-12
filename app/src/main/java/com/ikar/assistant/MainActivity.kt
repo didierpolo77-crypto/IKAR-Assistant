@@ -104,25 +104,24 @@ class MainActivity : FlutterActivity() {
             startupStep("installed_app_scan_schedule") {
                 val frequency = protectionSettings()["scanFrequency"] as String
                 InstalledAppScanScheduler.enable(this, frequency)
-                val scanPrefs = getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
-                if (frequency != "onDemand" && scanPrefs.getLong("last_scan_at", 0L) == 0L) {
-                    InstalledAppScanScheduler.scanAllNow(this)
-                }
+                // Do not launch a full installed-app scan while the launcher is opening.
+                // The scheduler handles periodic work; a user can request an immediate scan
+                // from the Antivirus screen after the UI is ready.
             }
             startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
             startupStep("base44_telemetry_schedule") {
-                DeviceTelemetryScheduler.enable(this)
-                DeviceTelemetryScheduler.syncNow(this)
+                // Avoid creating a failing background job before the device is paired.
+                if (IkarBase44DeviceSession.readToken(this) != null) {
+                    DeviceTelemetryScheduler.enable(this)
+                    DeviceTelemetryScheduler.syncNow(this)
+                }
             }
             startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
             startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
             startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
             startupStep("public_intel_daily_schedule") { PublicIntelScheduler.enable(this) }
             startupStep("public_intel_initial_sync") { PublicIntelScheduler.updateNow(this) }
-            startupStep("abusech_shared_credentials_and_updates") {
-                // Reuse a previously saved encrypted key from any feed; never prompt at startup.
-                AbuseChCredentialBridge.updateAll(this)
-            }
+            // Abuse.ch feeds were retired from the IKAR data plan; no network update is started here.
         }
     }
 
