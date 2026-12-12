@@ -3,6 +3,7 @@ name: Build latest IKAR signed Release ARMv7
 on:
   push:
     branches:
+      - integration/ikar-public-intel-armv7
       - integration/ikar-latest-signed-armv7
   pull_request:
     branches:
