@@ -70,7 +70,7 @@ Cette vue décrit honnêtement l'état des fonctions. Elle ne signifie pas que l
 ## Antivirus local — libyara et YARA Forge (0.69.0)
 
 - Le moteur officiel libyara 4.5.0 est compilé pour Android ARMv7 via NDK/JNI et embarqué dans l'APK sous `lib/armeabi-v7a/libikar_yara.so`. Le workflow contrôle explicitement sa présence et son architecture ELF.
-- Le scanner natif charge le dossier de règles local et met en cache les règles compilées jusqu'à la prochaine génération de base. La limite d'analyse YARA de 16 MiB et le délai natif de 20 secondes sont conservés pour les appareils ARM32.
+- Le scanner natif charge le dossier de règles local et met en cache les règles compilées jusqu'à la prochaine génération de base. Il n'impose pas de plafond artificiel de 16 MiB à la taille des fichiers analysés ; le délai natif de 20 secondes protège la réactivité des appareils ARM32. Les nombres de règles et de chaînes sont lus directement depuis libyara après validation.
 - IKAR utilise le paquet **Full de YARA Forge**. L'application vérifie le digest SHA-256 et la taille de l'archive, extrait les règles dans un dossier temporaire, puis les compile avec libyara avant activation.
 - Une mise à jour est planifiée au démarrage et toutes les 24 heures si le réseau est disponible. Un bouton permet également de demander une actualisation manuelle depuis le module Antivirus local.
 - La dernière base validée reste stockée dans le répertoire privé de l'application et fonctionne hors connexion. Une mise à jour invalide ne doit pas remplacer la base active.
