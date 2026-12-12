@@ -1,0 +1,105 @@
+name: Build signed IKAR Android Release (ARMv7)
+
+on:
+  push:
+    branches:
+      - feature/android-signed-release-armv7
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signed-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate signing secrets
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "Missing ANDROID_KEYSTORE_BASE64"; exit 1; }
+          test -n "$STORE_PASSWORD" || { echo "Missing ANDROID_KEYSTORE_PASSWORD"; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "Missing ANDROID_KEY_ALIAS"; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "Missing ANDROID_KEY_PASSWORD"; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/ikar-release.jks"
+          test -s "$RUNNER_TEMP/ikar-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ikar-release.jks" >> "$GITHUB_ENV"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install native YARA build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y automake libtool make gcc pkg-config flex bison libssl-dev
+          sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Build official libyara for Android ARMv7
+        env:
+          YARA_TAG: v4.5.0
+          ANDROID_API: "23"
+          OPENSSL_TAG: openssl-3.5.9
+        run: bash scripts/build-libyara-android-armv7.sh
+
+      - name: Validate YARA Forge Full rules
+        run: |
+          git clone --depth 1 --branch v4.5.0 https://github.com/VirusTotal/yara.git /tmp/yara-host
+          cd /tmp/yara-host
+          ./bootstrap.sh
+          ./configure --disable-shared --enable-static --with-crypto
+          make -j2
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/validate-yara-forge-package.py /tmp/yara-host/yarac
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Build signed Release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Verify APK, ARMv7 ABI and cryptographic signature
+        shell: bash
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          NATIVE_LIB=lib/armeabi-v7a/libikar_yara.so
+          unzip -Z1 "$APK" | grep -qx "$NATIVE_LIB" || { echo "Missing ARMv7 YARA JNI library"; exit 1; }
+          unzip -p "$APK" "$NATIVE_LIB" > /tmp/libikar_yara.so
+          NDK_BIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$NDK_BIN/llvm-readelf" -h /tmp/libikar_yara.so | tee /tmp/ikar-yara-elf.txt
+          grep -q "ARM" /tmp/ikar-yara-elf.txt
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+
+      - name: Upload signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ikar-assistant-v0.70.0-signed-release-armv7
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
