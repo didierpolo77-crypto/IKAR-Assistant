@@ -85,6 +85,8 @@ void main() {
             'allFilesAccessGranted': false,
             'backgroundPolicy': 'WorkManager',
           }};
+        case 'getPublicIntelStatus':
+          return {'ok': true, 'data': {'hashCount': 0, 'cveCount': 0, 'generatedAt': '', 'status': 'Catalogue de test'}};
         case 'getThreatIntelStatus':
           return {'ok': true, 'data': {
             'malwareBazaarCount': 0, 'malwareBazaarLastSync': 0,
