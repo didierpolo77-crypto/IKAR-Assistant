@@ -70,6 +70,7 @@ object FileScanner {
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
             val sha1 = digestFile(temp, "SHA-1")
             val md5 = digestFile(temp, "MD5")
+            val indicators = mutableListOf<String>()
             val publicMatches = listOf(
                 "sha256" to hash,
                 "sha1" to sha1,
@@ -80,7 +81,6 @@ object FileScanner {
             publicMatches.forEach { match ->
                 indicators += "Empreinte ${match.algorithm.uppercase()} présente dans le catalogue public (${match.sources}) — indicateur à examiner, aucun blocage automatique."
             }
-            val indicators = mutableListOf<String>()
             val knownPayloadIndicator = ThreatIntelStore.isKnownSha256(context, hash)
             if (knownPayloadIndicator) {
                 indicators += "Empreinte SHA-256 présente dans le flux URLhaus de payloads collectés : indicateur à examiner, pas preuve suffisante d'infection."
