@@ -2,6 +2,7 @@
 """Fetch, stream-verify and compile the latest YARA Forge Full package with YARA 4.5.0."""
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -17,6 +18,9 @@ if not yarac.is_file():
     raise SystemExit(f"yarac not found: {yarac}")
 
 headers = {"User-Agent": "IKAR-YARA-Forge-CI", "Accept": "application/vnd.github+json"}
+github_token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+if github_token:
+    headers["Authorization"] = f"Bearer {github_token}"
 request = urllib.request.Request(
     "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest", headers=headers
 )
