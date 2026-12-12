@@ -2,10 +2,13 @@ package com.ikar.assistant.security
 
 import android.content.Context
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import org.json.JSONObject
@@ -15,6 +18,7 @@ import java.util.concurrent.TimeUnit
 
 object ThreatIntelScheduler {
     private const val UNIQUE_WORK = "ikar_urlhaus_threat_intel"
+    private const val IMMEDIATE_WORK = "ikar_urlhaus_threat_intel_now"
 
     fun enable(context: Context) {
         val constraints = Constraints.Builder()
@@ -32,14 +36,24 @@ object ThreatIntelScheduler {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        val request = androidx.work.OneTimeWorkRequestBuilder<ThreatIntelUpdateWorker>()
+        // Do not queue duplicate downloads every time the dashboard/startup requests a sync.
+        // The encrypted Auth-Key is reused; the user is never prompted again here.
+        if (ThreatIntelStore.readAuthKey(context).isNullOrBlank()) {
+            ThreatIntelStore.setUpdateStatus(context, "Clé URLhaus absente ou illisible : synchronisation en attente.")
+            return
+        }
+        val request = OneTimeWorkRequestBuilder<ThreatIntelUpdateWorker>()
             .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context).enqueue(request)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            IMMEDIATE_WORK, ExistingWorkPolicy.KEEP, request
+        )
     }
 
     fun disable(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK)
+        WorkManager.getInstance(context).cancelUniqueWork(IMMEDIATE_WORK)
     }
 }
 
@@ -72,14 +86,17 @@ class ThreatIntelUpdateWorker(
             }
 
             val activeUrls = linkedSetOf<String>()
+            val explicitlyOfflineUrls = linkedSetOf<String>()
             val urlItems = urlRoot.optJSONArray("urls")
             if (urlItems != null) {
                 for (index in 0 until urlItems.length()) {
                     val item = urlItems.optJSONObject(index) ?: continue
-                    val url = item.optString("url")
-                    if (item.optString("url_status") == "online" &&
-                        (url.startsWith("http://") || url.startsWith("https://"))
-                    ) activeUrls += url
+                    val url = item.optString("url").trim()
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+                    when (item.optString("url_status").lowercase()) {
+                        "online" -> activeUrls += url
+                        "offline" -> explicitlyOfflineUrls += url
+                    }
                 }
             }
 
@@ -93,11 +110,11 @@ class ThreatIntelUpdateWorker(
                 }
             }
 
-            ThreatIntelStore.replaceActiveUrls(applicationContext, activeUrls)
-            ThreatIntelStore.replaceKnownSha256(applicationContext, hashes)
+            ThreatIntelStore.mergeActiveUrls(applicationContext, activeUrls, explicitlyOfflineUrls)
+            ThreatIntelStore.mergeKnownSha256(applicationContext, hashes)
             ThreatIntelStore.setUpdateStatus(
                 applicationContext,
-                "Mise à jour réussie : ${activeUrls.size} URLs actives et ${hashes.size} empreintes SHA-256."
+                "Mise à jour OK (flux récent URLhaus, fenêtre d’environ 3 jours, max. 1 000 par requête) : ${activeUrls.size} URLs en ligne, ${explicitlyOfflineUrls.size} URLs hors ligne retirées, ${ThreatIntelStore.indicatorCount(applicationContext)} URLs conservées, ${hashes.size} empreintes reçues."
             )
             Result.success()
         } catch (_: AuthRejected) {
@@ -128,8 +145,8 @@ class ThreatIntelUpdateWorker(
             val status = connection.responseCode
             if (status == 401 || status == 403) throw AuthRejected()
             if (status !in 200..299) throw java.io.IOException("HTTP $status")
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            if (body.length > 8_000_000) throw java.io.IOException("Réponse URLhaus trop volumineuse")
+            val body = BoundedResponseReader.readUtf8(connection.inputStream, 8_000_000, "URLhaus")
+            if (body.isBlank()) throw java.io.IOException("Réponse URLhaus vide")
             return JSONObject(body)
         } finally {
             connection.disconnect()

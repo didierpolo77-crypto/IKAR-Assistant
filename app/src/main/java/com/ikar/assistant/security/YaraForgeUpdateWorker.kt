@@ -15,12 +15,24 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FileInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
+
+internal object YaraRuleInventory {
+    fun isRuleFile(file: File): Boolean =
+        file.isFile && (file.extension.equals("yar", true) || file.extension.equals("yara", true))
+
+    fun isForgeRuleFile(file: File): Boolean =
+        isRuleFile(file) && !file.name.startsWith("ikar-", ignoreCase = true)
+
+    fun files(directory: File): List<File> =
+        directory.walkTopDown().filter(::isRuleFile).toList()
+}
 
 object YaraForgeRulesStatus {
     private const val PREFS = "ikar_yara_forge"
@@ -31,6 +43,42 @@ object YaraForgeRulesStatus {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("version", "") ?: ""
     fun ruleFileCount(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("rule_files", 0)
+
+    fun diagnostic(context: Context): Map<String, Any> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val engineAvailable = NativeYaraEngine.isAvailable()
+        val directory = runCatching { NativeYaraEngine.rulesDirectory(context) }.getOrNull()
+        val ruleFiles = directory?.let(YaraRuleInventory::files).orEmpty()
+        val actualRuleFiles = ruleFiles.size
+        val forgeRuleFiles = ruleFiles.count(YaraRuleInventory::isForgeRuleFile)
+        val localRuleFiles = actualRuleFiles - forgeRuleFiles
+        val archivePresent = File(context.filesDir, "ikar-yara/yara-forge-full.download").isFile
+        val version = prefs.getString("version", "").orEmpty()
+        val updatedAt = prefs.getLong("updated_at", 0L)
+        val archiveBytes = prefs.getLong("archive_bytes", 0L)
+        val expandedBytes = prefs.getLong("expanded_bytes", 0L)
+        val digest = prefs.getString("sha256", "").orEmpty()
+        val signatureCount = prefs.getLong("signature_count", 0L)
+        val decompressed = version.isNotBlank() && forgeRuleFiles > 0
+        val installed = decompressed && signatureCount > 0L && engineAvailable
+        return mapOf(
+            "installed" to installed,
+            "version" to version,
+            "status" to status(context),
+            "engineAvailable" to engineAvailable,
+            "ruleFilesOnDisk" to actualRuleFiles,
+            "forgeRuleFilesOnDisk" to forgeRuleFiles,
+            "localRuleFilesOnDisk" to localRuleFiles,
+            "archivePresent" to archivePresent,
+            "decompressed" to decompressed,
+            "validatedRuleFiles" to ruleFileCount(context),
+            "signatureCount" to signatureCount,
+            "updatedAt" to updatedAt,
+            "archiveBytes" to archiveBytes,
+            "expandedBytes" to expandedBytes,
+            "sha256" to digest
+        )
+    }
 }
 
 object YaraForgeRulesScheduler {
@@ -64,14 +112,17 @@ class YaraForgeUpdateWorker(
         private const val PREFS = "ikar_yara_forge"
         private const val RELEASE_API = "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest"
         private const val ASSET_NAME = "yara-forge-rules-full.zip"
-        private const val MAX_ARCHIVE_BYTES = 10 * 1024 * 1024
-        private const val MAX_EXPANDED_BYTES = 128L * 1024L * 1024L
-        private const val MAX_ENTRIES = 15000
+        private const val MAX_ARCHIVE_BYTES = 64L * 1024L * 1024L
+        private const val MAX_EXPANDED_BYTES = 512L * 1024L * 1024L
+        // Defensive ZIP-entry bound; no YARA rule-count or per-rule-file-size cap.
+        private const val MAX_ENTRIES = 100_000
     }
 
     override suspend fun doWork(): Result {
         return try {
-            NativeYaraEngine.initialize()
+            if (!NativeYaraEngine.isAvailable()) {
+                return fail("Moteur libyara natif indisponible : téléchargement Full annulé pour éviter une base non validable.")
+            }
             val release = fetchJson(RELEASE_API)
             val tag = release.optString("tag_name")
             if (tag.isBlank() || !tag.matches(Regex("[0-9]{8}"))) {
@@ -80,10 +131,19 @@ class YaraForgeUpdateWorker(
 
             val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val activeRules = NativeYaraEngine.rulesDirectory(applicationContext)
-            if (prefs.getString("version", "") == tag &&
-                activeRules.walkTopDown().any { it.isFile && (it.extension.equals("yar", true) || it.extension.equals("yara", true)) }
+            val activeForgeFiles = YaraRuleInventory.files(activeRules).count(YaraRuleInventory::isForgeRuleFile)
+            if (prefs.getString("version", "") == tag && activeForgeFiles > 0 &&
+                prefs.getLong("signature_count", 0L) > 0L
             ) {
-                prefs.edit().putString("status", "Base YARA Forge déjà à jour ($tag).").apply()
+                val validation = NativeYaraEngine.validateRulesDirectory(activeRules)
+                if (!validation.startsWith("OK:")) return fail("Base YARA Forge existante non recompilable : " + validation.removePrefix("ERROR:"))
+                val parts = validation.removePrefix("OK:").split(':')
+                val files = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                val signatures = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                if (files <= 0 || signatures <= 0L) return fail("Le comptage réel des règles YARA est indisponible.")
+                prefs.edit().putInt("rule_files", files).putLong("signature_count", signatures)
+                    .putString("status", "Base YARA Forge déjà à jour ($tag) : $signatures signatures compilées dans $files fichiers.")
+                    .apply()
                 return Result.success()
             }
 
@@ -102,17 +162,26 @@ class YaraForgeUpdateWorker(
                 expectedSize <= 0 || expectedSize > MAX_ARCHIVE_BYTES
             ) return fail("Métadonnées du paquet YARA Forge refusées.")
 
-            val archive = downloadBytes(downloadUrl, MAX_ARCHIVE_BYTES)
-            if (expectedSize != archive.size.toLong()) return fail("Taille du paquet YARA Forge incorrecte.")
-            val actualDigest = sha256(archive)
-            if (actualDigest != expectedDigest) return fail("Empreinte SHA-256 du paquet YARA Forge incorrecte.")
-
             val root = File(applicationContext.filesDir, "ikar-yara").apply { mkdirs() }
+            if (root.usableSpace < expectedSize + 32L * 1024L * 1024L) {
+                return fail("Espace libre insuffisant pour télécharger et préparer la base YARA Forge.")
+            }
+            val archive = File(root, "yara-forge-full.download")
             val staging = File(root, "rules.staging")
+            val downloaded = downloadToFile(downloadUrl, archive, MAX_ARCHIVE_BYTES)
+            if (downloaded.first != expectedSize) {
+                archive.delete()
+                return fail("Taille du paquet YARA Forge incorrecte.")
+            }
+            val actualDigest = downloaded.second
+            if (actualDigest != expectedDigest) {
+                archive.delete()
+                return fail("Empreinte SHA-256 du paquet YARA Forge incorrecte.")
+            }
             if (staging.exists()) staging.deleteRecursively()
             if (!staging.mkdirs()) return fail("Impossible de créer le dossier temporaire des règles.")
 
-            val extracted = extractRules(archive, staging)
+            val extracted = try { extractRules(archive, staging) } finally { archive.delete() }
             if (extracted <= 0) {
                 staging.deleteRecursively()
                 return fail("Le paquet YARA Forge ne contient aucune règle exploitable.")
@@ -125,28 +194,46 @@ class YaraForgeUpdateWorker(
                 FileOutputStream(localRules).use { output -> input.copyTo(output) }
             }
 
+            val expandedBytes = directoryBytes(staging)
             val validation = NativeYaraEngine.validateRulesDirectory(staging)
             if (!validation.startsWith("OK:")) {
                 staging.deleteRecursively()
                 return fail("Règles YARA Forge rejetées par libyara : " + validation.removePrefix("ERROR:"))
             }
+            // Parse and validate counts BEFORE swapping the active directory.
+            val validationParts = validation.removePrefix("OK:").split(':')
+            val validatedFiles = validationParts.getOrNull(0)?.toIntOrNull()
+                ?: run {
+                    staging.deleteRecursively()
+                    return fail("libyara n'a pas fourni le nombre réel de fichiers compilés.")
+                }
+            val signatureCount = validationParts.getOrNull(1)?.toLongOrNull()
+                ?: run {
+                    staging.deleteRecursively()
+                    return fail("libyara n'a pas fourni le nombre réel de signatures compilées.")
+                }
+            if (validatedFiles <= 0 || signatureCount <= 0L) {
+                staging.deleteRecursively()
+                return fail("La base validée ne contient aucun fichier ou aucune règle YARA compilée.")
+            }
             if (!NativeYaraEngine.activateRulesDirectory(applicationContext, staging)) {
                 staging.deleteRecursively()
                 return fail("Impossible d'activer la nouvelle base ; l'ancienne base est conservée.")
             }
-
-            val validatedFiles = validation.removePrefix("OK:").toIntOrNull() ?: extracted
             prefs.edit()
                 .putString("version", tag)
                 .putInt("rule_files", validatedFiles)
+                .putLong("signature_count", signatureCount)
                 .putLong("updated_at", System.currentTimeMillis())
                 .putString("sha256", actualDigest)
-                .putString("status", "Base YARA Forge $tag installée et validée par libyara : $validatedFiles fichiers de règles.")
+                .putLong("archive_bytes", downloaded.first)
+                .putLong("expanded_bytes", expandedBytes)
+                .putString("status", "Base YARA Forge $tag validée par libyara : $validatedFiles fichiers contenant $signatureCount signatures compilées, " + (expandedBytes / (1024L * 1024L)) + " Mio décompressés.")
                 .apply()
             Result.success()
         } catch (error: java.io.IOException) {
             applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString("status", "Mise à jour YARA Forge interrompue : réseau ou téléchargement indisponible.").apply()
+                .edit().putString("status", "Mise à jour YARA Forge interrompue : ${error.localizedMessage ?: "erreur réseau ou fichier"}.").apply()
             Result.retry()
         } catch (error: Exception) {
             fail("Mise à jour YARA Forge non appliquée : " + (error.message ?: error.javaClass.simpleName))
@@ -158,15 +245,14 @@ class YaraForgeUpdateWorker(
         return JSONObject(bytes.toString(Charsets.UTF_8))
     }
 
-    private fun downloadBytes(endpoint: String, limit: Int): ByteArray = requestBytes(endpoint, limit)
-
+    /** Small JSON metadata response; the binary rules archive is never buffered in heap. */
     private fun requestBytes(endpoint: String, limit: Int): ByteArray {
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 20_000
             readTimeout = 45_000
             instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream")
+            setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "IKAR-Assistant-Android-YaraUpdater")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
@@ -181,7 +267,7 @@ class YaraForgeUpdateWorker(
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > limit) throw java.io.IOException("Taille maximale dépassée")
+                    if (total > limit) throw java.io.IOException("Réponse API trop volumineuse")
                     output.write(buffer, 0, count)
                 }
             }
@@ -191,22 +277,62 @@ class YaraForgeUpdateWorker(
         }
     }
 
-    private fun extractRules(archive: ByteArray, destination: File): Int {
+    /** Streams the ZIP to disk while calculating SHA-256, avoiding a large ARM32 heap allocation. */
+    private fun downloadToFile(endpoint: String, target: File, limit: Long): Pair<Long, String> {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/octet-stream")
+            setRequestProperty("User-Agent", "IKAR-Assistant-Android-YaraUpdater")
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) throw java.io.IOException("HTTP $status")
+            connection.inputStream.use { input ->
+                FileOutputStream(target).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > limit) throw java.io.IOException("Archive YARA Forge supérieure à la limite de stockage autorisée.")
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+            }
+            return total to digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Extracts accepted rule/support files from disk using bounded streaming buffers. */
+    private fun extractRules(archive: File, destination: File): Int {
         val rootPath = destination.canonicalPath + File.separator
         var ruleFiles = 0
         var entryCount = 0
         var expandedBytes = 0L
-        ZipInputStream(BufferedInputStream(archive.inputStream())).use { zip ->
+        ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 entryCount++
-                if (entryCount > MAX_ENTRIES) throw java.io.IOException("Trop de fichiers dans l'archive")
+                if (entryCount > MAX_ENTRIES) throw java.io.IOException("Archive YARA Forge anormale : trop d'entrées ZIP.")
                 val rawName = entry.name.replace('\\', '/')
                 if (entry.isDirectory) {
                     val directoryName = rawName.trimEnd('/')
                     if (directoryName.startsWith("/") || directoryName.split('/').any { it == ".." || it.isBlank() }) {
                         throw java.io.IOException("Chemin dangereux dans l'archive")
                     }
+                    expandedBytes = drainEntry(zip, expandedBytes)
                     zip.closeEntry()
                     continue
                 }
@@ -217,23 +343,26 @@ class YaraForgeUpdateWorker(
                 val baseName = rawName.substringAfterLast('/').uppercase(Locale.ROOT)
                 val accepted = extension in setOf("yar", "yara", "inc", "txt", "md", "json", "yml", "yaml", "license", "licence", "toml") ||
                     baseName in setOf("LICENSE", "COPYING", "NOTICE", "AUTHORS")
-                if (!accepted) { zip.closeEntry(); continue }
+                if (!accepted) {
+                    expandedBytes = drainEntry(zip, expandedBytes)
+                    zip.closeEntry()
+                    continue
+                }
                 val target = File(destination, rawName)
                 target.parentFile?.mkdirs()
                 if (!target.canonicalPath.startsWith(rootPath)) throw java.io.IOException("Sortie d'archive hors dossier")
                 FileOutputStream(target).use { output ->
-                    val buffer = ByteArray(8192)
-                    var fileBytes = 0L
+                    val buffer = ByteArray(32 * 1024)
                     while (true) {
                         val count = zip.read(buffer)
                         if (count < 0) break
-                        fileBytes += count
                         expandedBytes += count
-                        if (expandedBytes > MAX_EXPANDED_BYTES || fileBytes > 32L * 1024L * 1024L) {
-                            throw java.io.IOException("Archive YARA Forge décompressée trop volumineuse")
+                        if (expandedBytes > MAX_EXPANDED_BYTES) {
+                            throw java.io.IOException("Archive YARA Forge décompressée trop volumineuse pour le stockage disponible.")
                         }
                         output.write(buffer, 0, count)
                     }
+                    output.fd.sync()
                 }
                 if (extension == "yar" || extension == "yara") ruleFiles++
                 zip.closeEntry()
@@ -242,8 +371,23 @@ class YaraForgeUpdateWorker(
         return ruleFiles
     }
 
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    private fun directoryBytes(directory: File): Long =
+        directory.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    /** Count decompressed bytes even for ignored ZIP entries to prevent hidden ZIP bombs. */
+    private fun drainEntry(zip: ZipInputStream, currentExpandedBytes: Long): Long {
+        var total = currentExpandedBytes
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = zip.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > MAX_EXPANDED_BYTES) {
+                throw java.io.IOException("Archive YARA Forge décompressée trop volumineuse")
+            }
+        }
+        return total
+    }
 
     private fun fail(message: String): Result {
         applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

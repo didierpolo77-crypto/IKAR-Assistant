@@ -26,7 +26,7 @@ object ActionSafetyPolicy {
     )
     private val readOnly = setOf(
         "read_local_note", "analyze_user_selected_file", "check_link",
-        "show_security_report"
+        "show_security_report", "device_status", "protection_status"
     )
 
     fun assess(actionId: String): Assessment {
@@ -46,6 +46,11 @@ object ActionSafetyPolicy {
                 Risk.SENSITIVE, true, false, true,
                 "Action sensible : expliquer l'accès demandé et obtenir le consentement dans l'interface Android.",
                 "Arrêter le service ou retirer l'autorisation depuis les réglages Android si cela reste possible."
+            )
+            id == "open_app" -> Assessment(
+                Risk.LOW, true, false, true,
+                "Ouverture d'une application demandée par l'utilisateur : confirmation requise.",
+                "Revenir à IKAR ou fermer l'application ouverte."
             )
             id == "create_reminder" || id == "save_note" -> Assessment(
                 Risk.LOW, true, false, true,

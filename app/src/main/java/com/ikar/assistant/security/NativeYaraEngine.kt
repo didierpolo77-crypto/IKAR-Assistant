@@ -24,14 +24,30 @@ object NativeYaraEngine {
         }
     }
 
+    fun isAvailable(): Boolean {
+        initialize()
+        return loaded
+    }
+
     private external fun nativeScanFile(filePath: String, rulesDirectory: String, generation: Long): String
     private external fun nativeValidateRules(rulesDirectory: String): String
+
+    private fun recoverInterruptedActivation(root: File): Boolean {
+        val active = File(root, "rules")
+        val backup = File(root, "rules.previous")
+        if (!active.exists() && backup.exists() && !backup.renameTo(active)) return false
+        // If both exist, the new active directory was installed before a crash;
+        // it is committed, so the stale backup can be discarded.
+        if (active.exists() && backup.exists()) backup.deleteRecursively()
+        return active.exists() || active.mkdirs()
+    }
 
     @Synchronized
     fun rulesDirectory(context: Context): File {
         val root = File(context.filesDir, "ikar-yara")
+        if (!root.exists() && !root.mkdirs()) throw IllegalStateException("Impossible de créer le stockage privé YARA.")
+        check(recoverInterruptedActivation(root)) { "Impossible de restaurer la dernière base YARA valide." }
         val active = File(root, "rules")
-        if (!active.exists()) active.mkdirs()
         val hasRules = active.walkTopDown().any {
             it.isFile && (it.extension.equals("yar", true) || it.extension.equals("yara", true))
         }
@@ -60,10 +76,13 @@ object NativeYaraEngine {
     @Synchronized
     fun activateRulesDirectory(context: Context, staging: File): Boolean {
         val root = File(context.filesDir, "ikar-yara")
+        if (!root.exists() && !root.mkdirs()) return false
         val active = File(root, "rules")
         val backup = File(root, "rules.previous")
         if (!staging.isDirectory || !staging.exists()) return false
-        if (backup.exists()) backup.deleteRecursively()
+        if (staging.canonicalFile.parentFile != root.canonicalFile) return false
+        if (!recoverInterruptedActivation(root)) return false
+        if (backup.exists() && !backup.deleteRecursively()) return false
         val movedOld = active.exists() && active.renameTo(backup)
         if (active.exists() && !movedOld) return false
         if (!staging.renameTo(active)) {
