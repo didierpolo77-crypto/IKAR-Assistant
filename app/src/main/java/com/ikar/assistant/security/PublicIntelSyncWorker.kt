@@ -362,35 +362,23 @@ class PublicIntelSyncWorker(
     }
 
     private fun sha256WithoutFinalLf(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
         val length = file.length()
-        var remaining = if (length > 0L) {
-            file.inputStream().use { input ->
-                var last = -1
-                var count = 0L
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    digest.update(buffer, 0, read)
-                    last = buffer[read - 1].toInt() and 0xff
-                    count += read
-                }
-                if (last == 10) count - 1 else count
+        val hashLength = if (length > 0L) {
+            java.io.RandomAccessFile(file, "r").use { input ->
+                input.seek(length - 1)
+                if (input.read() == 10) length - 1 else length
             }
         } else 0L
-        // Re-hash the exact serialized JSON bytes; the publisher appends one LF after JSON.stringify().
-        digest.reset()
+        val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
-            var pending = -1
-            while (true) {
-                val value = input.read()
-                if (value < 0) break
-                if (pending >= 0) digest.update(pending.toByte())
-                pending = value
+            var remaining = hashLength
+            while (remaining > 0L) {
+                val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (count < 0) throw java.io.IOException("Fichier temporaire tronqué.")
+                digest.update(buffer, 0, count)
+                remaining -= count
             }
-            if (pending >= 0 && pending != 10) digest.update(pending.toByte())
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
