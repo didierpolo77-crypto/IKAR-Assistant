@@ -182,7 +182,6 @@ private object DeviceTelemetryCollector {
         val scanFrequency = context.getSharedPreferences("ikar_protection_settings", Context.MODE_PRIVATE)
             .getString("scanFrequency", "daily") ?: "daily"
         val firewallRunning = runCatching { HevSocks5TunnelBridge.isRunning() }.getOrDefault(false)
-        val policyGateInstalled = runCatching { HevNativeFlowCallback.isPolicyGateInstalled() }.getOrDefault(false)
         val yaraEngineAvailable = runCatching { NativeYaraEngine.isAvailable() }.getOrDefault(false)
         val yaraInstalled = yara["installed"] == true
         val versionName = runCatching {
