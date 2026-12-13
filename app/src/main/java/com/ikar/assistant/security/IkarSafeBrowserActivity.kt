@@ -334,7 +334,7 @@ class IkarSafeBrowserActivity : Activity() {
      */
     private fun extractSharedUrl(sharedText: String?): String? {
         if (sharedText.isNullOrBlank()) return null
-        val candidate = Regex("""https?://[^\\s<>\\"']+|(?:www\\.)?[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+(?:/[^\\s<>\\"']*)?""", RegexOption.IGNORE_CASE)
+        val candidate = Regex("""https?://[^\s<>"']+|(?:www\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:/[^\s<>"']*)?""", RegexOption.IGNORE_CASE)
             .find(sharedText)?.value
             ?.trimEnd('.', ',', ';', ':', ')', ']', '}', '!', '?')
             ?: return null
