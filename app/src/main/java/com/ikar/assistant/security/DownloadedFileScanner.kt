@@ -99,7 +99,7 @@ object DownloadedFileScanner {
                             flagged += "$name — indicateur déjà détecté lors d'une analyse précédente ; fichier à examiner/isoler."
                             candidates += DownloadScanCandidate(
                                 item.uri, name, size,
-                                listOf("Indicateur local déjà relevé ; confirmation exacte MalwareBazaar requise avant toute isolation.")
+                                listOf("Indicateur local déjà relevé ; une vérification complémentaire est requise avant toute isolation.")
                             )
                             return@forEach
                         }
@@ -160,6 +160,10 @@ object DownloadedFileScanner {
 
                         val localReasons = buildList {
                             addAll(report.indicators)
+                            // Preserve the scanner's positive verdict even when an engine
+                            // reports a detection without a separate indicator list. This
+                            // keeps the file visible to the quarantine/review workflow.
+                            if (reportFlagged && report.indicators.isEmpty()) add(report.verdict)
                             addAll(highRisk)
                             addAll(caution)
                             addAll(archiveFindings)
