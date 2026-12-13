@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/ikar-public-intel-armv7
+      - feature/base44-secure-device-pairing-2026-12-12
       - integration/ikar-latest-signed-armv7
   pull_request:
     branches:
