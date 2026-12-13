@@ -590,6 +590,29 @@ class _ModulePageState extends State<ModulePage> {
     reasonController.dispose();
   }
 
+  Future<void> _toggleFirewallRule(Map<String, dynamic> rule, bool enabled) => _run(() async {
+    final updated = <String, dynamic>{
+      'id': rule['id'],
+      'action': rule['action'],
+      'enabled': enabled,
+      'protocol': rule['protocol'] ?? 'ANY',
+      'reason': rule['reason'] ?? '',
+      if (rule['appUid'] is num) 'appUid': (rule['appUid'] as num).toInt(),
+      if (rule['packageName'] != null) 'packageName': rule['packageName'],
+      if (rule['domain'] != null) 'domain': rule['domain'],
+      if (rule['ipOrCidr'] != null) 'ipOrCidr': rule['ipOrCidr'],
+      if (rule['port'] is num) 'port': (rule['port'] as num).toInt(),
+      if (rule['priority'] is num) 'priority': (rule['priority'] as num).toInt(),
+      if (rule['expiresAtEpochMillis'] is num)
+        'expiresAtEpochMillis': (rule['expiresAtEpochMillis'] as num).toInt(),
+    };
+    await callNative('saveFirewallRule', {'rule': updated});
+    await _loadFirewall();
+    if (mounted) setState(() => message = enabled
+        ? 'Règle activée et publiée au moteur.'
+        : 'Règle désactivée et retirée de la politique active.');
+  });
+
   Future<void> _removeFirewallRule(String id) => _run(() async {
     await callNative('removeFirewallRule', {'id': id});
     await _loadFirewall();
@@ -833,12 +856,18 @@ class _ModulePageState extends State<ModulePage> {
             ...firewallRules.map((rule) => Card(color: panel, child: ListTile(
               dense: true,
               title: Text('${rule['action']} · ${rule['packageName'] ?? rule['domain'] ?? rule['ipOrCidr'] ?? 'Cible inconnue'}'),
-              subtitle: Text('${rule['protocol']} · Port ${rule['port'] ?? 'tous'} · ${rule['reason'] ?? ''}'),
-              trailing: IconButton(
-                tooltip: 'Supprimer la règle',
-                icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                onPressed: busy ? null : () => _removeFirewallRule('${rule['id']}'),
-              ),
+              subtitle: Text('${rule['enabled'] == false ? 'DÉSACTIVÉE' : 'ACTIVE'} · ${rule['protocol']} · Port ${rule['port'] ?? 'tous'} · ${rule['reason'] ?? ''}'),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                Switch(
+                  value: rule['enabled'] != false,
+                  onChanged: busy ? null : (enabled) => _toggleFirewallRule(rule, enabled),
+                ),
+                IconButton(
+                  tooltip: 'Supprimer la règle',
+                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                  onPressed: busy ? null : () => _removeFirewallRule('${rule['id']}'),
+                ),
+              ]),
             ))),
           const SizedBox(height: 14),
           const Text('APPLICATIONS OBSERVÉES RÉCEMMENT', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
