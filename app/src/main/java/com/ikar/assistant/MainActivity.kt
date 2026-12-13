@@ -570,16 +570,11 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "updateAllThreatDatabasesNow" -> {
-                    val abuseChScheduled = AbuseChCredentialBridge.updateAll(this)
-                    if (!abuseChScheduled) YaraForgeRulesScheduler.updateNow(this)
+                    YaraForgeRulesScheduler.updateNow(this)
                     respond(result, mapOf(
                         "scheduled" to true,
                         "yaraScheduled" to true,
-                        "abuseChScheduled" to abuseChScheduled,
-                        "message" to if (abuseChScheduled)
-                            "YARA Forge, URLhaus, ThreatFox et MalwareBazaar : mises à jour programmées automatiquement avec la clé déjà enregistrée."
-                        else
-                            "YARA Forge est programmée sans clé. Aucune clé abuse.ch déjà enregistrée n'a été trouvée : URLhaus, ThreatFox et MalwareBazaar nécessitent leur Auth-Key officielle."
+                        "message" to "La mise à jour de YARA Forge Full a été mise en file d'attente. Les flux Abuse.ch retirés ne sont plus sollicités."
                     ))
                 }
                 "updateYaraDatabaseNow" -> {
