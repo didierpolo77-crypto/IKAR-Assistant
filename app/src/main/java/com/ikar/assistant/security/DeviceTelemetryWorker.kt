@@ -236,6 +236,9 @@ private object DeviceTelemetryCollector {
             val item = raw as? Map<*, *> ?: return@forEach
             val timestamp = (item["timestamp"] as? Number)?.toLong() ?: return@forEach
             val allowed = item["allowed"] as? Boolean ?: true
+            val policyAction = item["policyAction"]?.toString().orEmpty()
+                .ifBlank { if (allowed) "ALLOW" else "BLOCK" }
+            val loggedOnly = policyAction == "LOG_ONLY"
             val app = item["app"]?.toString().orEmpty().ifBlank { "Application non identifiée" }
             val protocol = item["protocol"]?.toString().orEmpty()
             val destination = item["destinationAddress"]?.toString().orEmpty()
@@ -246,9 +249,17 @@ private object DeviceTelemetryCollector {
             events.put(JSONObject()
                 .put("event_id", eventId(key))
                 .put("module", "firewall")
-                .put("event_type", if (allowed) "network_allowed" else "network_blocked")
+                .put("event_type", when {
+                    loggedOnly -> "network_logged_only"
+                    allowed -> "network_allowed"
+                    else -> "network_blocked"
+                })
                 .put("severity", if (allowed) "info" else "medium")
-                .put("title", "$app · ${if (allowed) "Connexion autorisée" else "Connexion bloquée"}")
+                .put("title", "$app · ${when {
+                    loggedOnly -> "Connexion autorisée et journalisée"
+                    allowed -> "Connexion autorisée"
+                    else -> "Connexion bloquée"
+                }}")
                 .put("details", listOf("$protocol $destination:$port", domain, reason).filter { it.isNotBlank() }.joinToString(" · "))
                 .put("occurred_at", isoTime(timestamp) ?: Instant.now().toString())
                 .put("fingerprint", eventId(key)))
