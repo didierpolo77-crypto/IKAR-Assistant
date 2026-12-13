@@ -130,6 +130,7 @@ object HevNativeFlowCallback {
                 allowed = evaluation.decision.action != IkarNetworkPolicyEngine.Action.BLOCK,
                 reason = evaluation.decision.reason,
                 destinationHost = destinationHost,
+                policyAction = evaluation.decision.action.name,
                 encryptedDns = EncryptedDnsClassifier.classify(
                     flow.protocol,
                     flow.destinationPort,
