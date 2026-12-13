@@ -8,6 +8,8 @@ plugins {
 // Keep Android dependencies available while allowing Flutter's plugin repository.
 repositories {
     google()
+    // Fallback mirror for Maven Central artifacts when the primary endpoint is rate-limited.
+    maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
     mavenCentral()
 }
 
