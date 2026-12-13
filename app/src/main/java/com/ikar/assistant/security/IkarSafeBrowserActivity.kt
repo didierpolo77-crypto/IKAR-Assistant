@@ -491,9 +491,12 @@ class IkarSafeBrowserActivity : Activity() {
             Toast.makeText(this, "Domaine malveillant connu bloqué par IKAR.", Toast.LENGTH_LONG).show()
             return
         }
+        // Safe Browsing is an additional provider check, not a hard dependency.
+        // Some Android WebView providers never complete initialization; keep local
+        // link checks available and clearly disclose the reduced protection instead
+        // of making the entire browser unusable.
         if (safeBrowsingReady != true) {
-            status.text = "Navigation bloquée : Safe Browsing Android n'a pas pu être confirmé. Le mode strict refuse d'ouvrir la page sans cette vérification."
-            return
+            status.text = "Safe Browsing Android non confirmé · vérification locale IKAR uniquement pour cette navigation."
         }
         val localAssessment = SecurityCenter.checkLink(normalized)
         if (localAssessment.suspicious) {
