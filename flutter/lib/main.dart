@@ -303,6 +303,7 @@ class _ModulePageState extends State<ModulePage> {
   Map<String, dynamic>? firewallDashboard;
   List<Map<String, dynamic>> backups = [];
   List<Map<String, dynamic>> firewallRules = [];
+  List<Map<String, dynamic>> firewallApps = [];
   Map<String, dynamic>? installedAppScanStatus;
   Map<String, dynamic>? notificationStatus;
   Map<String, dynamic>? downloadStatus;
@@ -421,11 +422,14 @@ class _ModulePageState extends State<ModulePage> {
     try {
       final result = await callNative('getFirewallDashboard');
       final rulesResult = await callNative('getFirewallRules');
+      final appsResult = await callNative('getFirewallApps');
       if (!mounted) return;
       setState(() {
         firewallDashboard = result;
         firewall = Map<String, dynamic>.from(result['status'] as Map? ?? {});
         firewallRules = (rulesResult['rules'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        firewallApps = (appsResult['apps'] as List? ?? appsResult['data'] as List? ?? const [])
             .map((e) => Map<String, dynamic>.from(e as Map)).toList();
       });
     } catch (error) { if (mounted) setState(() => message = error.toString()); }
@@ -462,6 +466,9 @@ class _ModulePageState extends State<ModulePage> {
     final portController = TextEditingController();
     final reasonController = TextEditingController();
     String targetType = 'packageName';
+    String? selectedPackage = firewallApps.isNotEmpty
+        ? firewallApps.first['packageName']?.toString()
+        : null;
     String action = 'BLOCK';
     String protocol = 'ANY';
     final draft = await showDialog<Map<String, String>>(
@@ -474,19 +481,39 @@ class _ModulePageState extends State<ModulePage> {
               initialValue: targetType,
               decoration: const InputDecoration(labelText: 'Cible'),
               items: const [
-                DropdownMenuItem(value: 'packageName', child: Text('Application (package)')),
+                DropdownMenuItem(value: 'packageName', child: Text('Application installée')),
                 DropdownMenuItem(value: 'domain', child: Text('Domaine')),
                 DropdownMenuItem(value: 'ipOrCidr', child: Text('Adresse IP / réseau CIDR')),
               ],
               onChanged: (value) => setDialogState(() => targetType = value ?? 'packageName'),
             ),
-            TextField(controller: targetController, decoration: InputDecoration(
-              labelText: targetType == 'domain'
-                  ? 'exemple.com'
-                  : targetType == 'ipOrCidr'
-                      ? '192.0.2.10 ou 192.0.2.0/24'
-                      : 'com.exemple.application',
-            )),
+            if (targetType == 'packageName')
+              if (firewallApps.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Liste des applications indisponible. Actualise le pare-feu puis réessaie.'),
+                )
+              else
+                DropdownButtonFormField<String>(
+                  initialValue: selectedPackage,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Application'),
+                  items: firewallApps.map((app) {
+                    final packageName = app['packageName']?.toString() ?? '';
+                    final label = app['label']?.toString() ?? packageName;
+                    return DropdownMenuItem<String>(
+                      value: packageName,
+                      child: Text('$label · $packageName', overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                  onChanged: (value) => setDialogState(() => selectedPackage = value),
+                )
+            else
+              TextField(controller: targetController, decoration: InputDecoration(
+                labelText: targetType == 'domain'
+                    ? 'exemple.com'
+                    : '192.0.2.10 ou 192.0.2.0/24',
+              )),
             TextField(
               controller: portController,
               keyboardType: TextInputType.number,
@@ -519,12 +546,22 @@ class _ModulePageState extends State<ModulePage> {
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
             FilledButton(
               onPressed: () {
-                if (targetController.text.trim().isEmpty) return;
+                final target = targetType == 'packageName'
+                    ? (selectedPackage ?? '')
+                    : targetController.text.trim();
+                if (target.isEmpty) return;
                 final portText = portController.text.trim();
                 final port = portText.isEmpty ? null : int.tryParse(portText);
                 if (portText.isNotEmpty && (port == null || port < 1 || port > 65535)) return;
+                final selectedApp = targetType == 'packageName'
+                    ? firewallApps.cast<Map<String, dynamic>>().where(
+                        (app) => app['packageName']?.toString() == selectedPackage,
+                      ).firstOrNull
+                    : null;
                 Navigator.pop(dialogContext, {
-                  'targetType': targetType, 'target': targetController.text.trim(),
+                  'targetType': targetType,
+                  'target': target,
+                  if (selectedApp != null) 'appUid': selectedApp['uid'].toString(),
                   'port': portText,
                   'action': action, 'protocol': protocol, 'reason': reasonController.text.trim(),
                 });
@@ -547,6 +584,7 @@ class _ModulePageState extends State<ModulePage> {
         'action': draft['action'],
         'protocol': draft['protocol'],
         'reason': draft['reason'],
+        if ((draft['appUid'] ?? '').isNotEmpty) 'appUid': int.parse(draft['appUid']!),
         if ((draft['port'] ?? '').isNotEmpty) 'port': int.parse(draft['port']!),
         draft['targetType']!: draft['target'],
       };
