@@ -588,6 +588,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "getInstalledAppScanStatus" -> respond(result, installedAppScanStatus())
                 "getFirewallRules" -> respond(result, mapOf("rules" to firewallRulesPayload()))
+                "getFirewallApps" -> respond(result, firewallAppsPayload())
                 "saveFirewallRule" -> {
                     val payload = call.argument<Map<String, Any?>>("rule")
                     if (payload == null) {
@@ -1039,6 +1040,19 @@ class MainActivity : FlutterActivity() {
             "schedule" to "Analyse périodique programmée via WorkManager; Android peut différer son exécution selon la batterie et les restrictions du fabricant."
         )
     }
+
+    private fun firewallAppsPayload(): List<Map<String, Any>> =
+        packageManager.getInstalledApplications(0)
+            .map { info ->
+                mapOf(
+                    "uid" to info.uid,
+                    "packageName" to info.packageName,
+                    "label" to runCatching { info.loadLabel(packageManager).toString() }
+                        .getOrDefault(info.packageName)
+                )
+            }
+            .distinctBy { it["packageName"] }
+            .sortedBy { (it["label"] as String).lowercase(java.util.Locale.ROOT) }
 
     private fun firewallRulesPayload(): List<Map<String, Any?>> =
         IkarFirewallRuleStore.load(this).map { rule ->
