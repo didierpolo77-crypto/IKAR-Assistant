@@ -1489,6 +1489,7 @@ class MainActivity : FlutterActivity() {
             "knownDomains" to (telemetry["knownDomains"] ?: emptyList<Any>()),
             "encryptedDnsFlows" to (telemetry["encryptedDnsFlows"] ?: emptyList<Any>()),
             "allowedFlowCount" to (telemetry["allowedFlowCount"] ?: 0),
+            "loggedOnlyFlowCount" to (telemetry["loggedOnlyFlowCount"] ?: 0),
             "blockedFlowCount" to (telemetry["blockedFlowCount"] ?: 0),
             "blockedReasons" to (telemetry["blockedReasons"] ?: emptyList<Any>()),
             "history" to (telemetry["history"] ?: emptyList<Any>()),
