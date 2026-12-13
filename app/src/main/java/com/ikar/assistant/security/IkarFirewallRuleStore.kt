@@ -75,6 +75,11 @@ object IkarFirewallRuleStore {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY_RULES, payload.toString()).commit()
         ) { "Impossible d'enregistrer les règles du pare-feu." }
+
+        // Publish the committed snapshot immediately. The native packet hook
+        // reads this AtomicReference, so app/domain toggles take effect without
+        // stopping and restarting the VPN tunnel.
+        HevNativeFlowCallback.updateRules(rules)
     }
 
     @Synchronized
