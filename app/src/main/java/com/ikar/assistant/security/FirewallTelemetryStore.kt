@@ -48,6 +48,7 @@ object FirewallTelemetryStore {
         appNames: List<String>, packageNames: List<String>,
         allowed: Boolean, reason: String,
         destinationHost: String? = null,
+        policyAction: String? = null,
         encryptedDns: String? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
@@ -61,7 +62,13 @@ object FirewallTelemetryStore {
             .put("encryptedDns", encryptedDns ?: JSONObject.NULL)
             .put("uid", uid ?: JSONObject.NULL)
             .put("appNames", JSONArray(appNames)).put("packageNames", JSONArray(packageNames))
-            .put("allowed", allowed).put("decision", if (allowed) "AUTORISÉ" else "BLOQUÉ")
+            .put("allowed", allowed)
+            .put("policyAction", policyAction ?: if (allowed) "ALLOW" else "BLOCK")
+            .put("decision", when (policyAction) {
+                "LOG_ONLY" -> "AUTORISÉ — JOURNALISÉ"
+                "BLOCK" -> "BLOQUÉ"
+                else -> if (allowed) "AUTORISÉ" else "BLOQUÉ"
+            })
             .put("reason", reason.ifBlank { if (allowed) "Autorisé par la politique active" else "Bloqué par la politique active" })
         synchronized(lock) {
             events.addFirst(event)
@@ -109,7 +116,8 @@ object FirewallTelemetryStore {
                     "timestamp" to event.optLong("timestamp")
                 )
             }.distinctBy { "${it["destination"]}:${it["port"]}:${it["classification"]}" }.take(20),
-            "allowedFlowCount" to copy.count { it.optBoolean("allowed") },
+            "allowedFlowCount" to copy.count { it.optBoolean("allowed") && it.optString("policyAction", "ALLOW") != "LOG_ONLY" },
+            "loggedOnlyFlowCount" to copy.count { it.optString("policyAction") == "LOG_ONLY" },
             "blockedFlowCount" to blocked.size,
             "blockedReasons" to blocked.map { it.optString("reason") }.filter { it.isNotBlank() }.distinct().take(10),
             "history" to copy.map { event ->
@@ -121,7 +129,9 @@ object FirewallTelemetryStore {
                     "destinationAddress" to event.optString("destinationAddress"), "destinationPort" to event.optInt("destinationPort"),
                     "destinationHost" to if (event.isNull("destinationHost")) "" else event.optString("destinationHost"),
                     "encryptedDns" to if (event.isNull("encryptedDns")) "" else event.optString("encryptedDns"),
-                    "allowed" to event.optBoolean("allowed"), "decision" to event.optString("decision"),
+                    "allowed" to event.optBoolean("allowed"),
+                    "policyAction" to event.optString("policyAction", if (event.optBoolean("allowed")) "ALLOW" else "BLOCK"),
+                    "decision" to event.optString("decision"),
                     "reason" to event.optString("reason")
                 )
             }
