@@ -459,6 +459,7 @@ class _ModulePageState extends State<ModulePage> {
 
   Future<void> _addFirewallRule() async {
     final targetController = TextEditingController();
+    final portController = TextEditingController();
     final reasonController = TextEditingController();
     String targetType = 'packageName';
     String action = 'BLOCK';
@@ -475,12 +476,23 @@ class _ModulePageState extends State<ModulePage> {
               items: const [
                 DropdownMenuItem(value: 'packageName', child: Text('Application (package)')),
                 DropdownMenuItem(value: 'domain', child: Text('Domaine')),
+                DropdownMenuItem(value: 'ipOrCidr', child: Text('Adresse IP / réseau CIDR')),
               ],
               onChanged: (value) => setDialogState(() => targetType = value ?? 'packageName'),
             ),
             TextField(controller: targetController, decoration: InputDecoration(
-              labelText: targetType == 'domain' ? 'exemple.com' : 'com.exemple.application',
+              labelText: targetType == 'domain'
+                  ? 'exemple.com'
+                  : targetType == 'ipOrCidr'
+                      ? '192.0.2.10 ou 192.0.2.0/24'
+                      : 'com.exemple.application',
             )),
+            TextField(
+              controller: portController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(labelText: 'Port de destination (facultatif, 1–65535)'),
+            ),
             DropdownButtonFormField<String>(
               initialValue: action,
               decoration: const InputDecoration(labelText: 'Décision'),
@@ -508,8 +520,12 @@ class _ModulePageState extends State<ModulePage> {
             FilledButton(
               onPressed: () {
                 if (targetController.text.trim().isEmpty) return;
+                final portText = portController.text.trim();
+                final port = portText.isEmpty ? null : int.tryParse(portText);
+                if (portText.isNotEmpty && (port == null || port < 1 || port > 65535)) return;
                 Navigator.pop(dialogContext, {
                   'targetType': targetType, 'target': targetController.text.trim(),
+                  'port': portText,
                   'action': action, 'protocol': protocol, 'reason': reasonController.text.trim(),
                 });
               },
@@ -521,6 +537,7 @@ class _ModulePageState extends State<ModulePage> {
     );
     if (draft == null) {
       targetController.dispose();
+      portController.dispose();
       reasonController.dispose();
       return;
     }
@@ -530,6 +547,7 @@ class _ModulePageState extends State<ModulePage> {
         'action': draft['action'],
         'protocol': draft['protocol'],
         'reason': draft['reason'],
+        if ((draft['port'] ?? '').isNotEmpty) 'port': int.parse(draft['port']!),
         draft['targetType']!: draft['target'],
       };
       await callNative('saveFirewallRule', {'rule': rule});
@@ -537,6 +555,7 @@ class _ModulePageState extends State<ModulePage> {
       if (mounted) setState(() => message = 'Règle enregistrée localement et publiée au moteur de politique.');
     });
     targetController.dispose();
+    portController.dispose();
     reasonController.dispose();
   }
 
@@ -781,7 +800,7 @@ class _ModulePageState extends State<ModulePage> {
             ...firewallRules.map((rule) => Card(color: panel, child: ListTile(
               dense: true,
               title: Text('${rule['action']} · ${rule['packageName'] ?? rule['domain'] ?? rule['ipOrCidr'] ?? 'Cible inconnue'}'),
-              subtitle: Text('${rule['protocol']} · ${rule['reason'] ?? ''}'),
+              subtitle: Text('${rule['protocol']} · Port ${rule['port'] ?? 'tous'} · ${rule['reason'] ?? ''}'),
               trailing: IconButton(
                 tooltip: 'Supprimer la règle',
                 icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
