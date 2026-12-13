@@ -279,8 +279,9 @@ class IkarSafeBrowserActivity : Activity() {
         status.text = "Confidentialité active : cookies tiers bloqués, pisteurs connus filtrés, géolocalisation refusée. Ton adresse IP reste visible aux sites."
 
         val incoming = intent?.data
+        val sharedText = intent?.getStringExtra(IntentCompat.EXTRA_TEXT)
         val initial = incoming?.toString()
-            ?: intent?.getStringExtra(IntentCompat.EXTRA_TEXT)
+            ?: extractSharedUrl(sharedText)
             ?: "https://www.google.com"
         address.setText(initial)
 
@@ -326,6 +327,23 @@ class IkarSafeBrowserActivity : Activity() {
             java.net.IDN.toASCII(rawHost.trim().trimEnd('.'), java.net.IDN.USE_STD3_ASCII_RULES)
                 .lowercase().takeIf { it.isNotBlank() && it.length <= 253 }
         }.getOrNull()
+
+    /**
+     * Extracts a single URL from text shared by messaging and social apps.
+     * Trailing punctuation commonly added by chat messages is removed.
+     */
+    private fun extractSharedUrl(sharedText: String?): String? {
+        if (sharedText.isNullOrBlank()) return null
+        val candidate = Regex("""https?://[^\\s<>\\"']+|(?:www\\.)?[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+(?:/[^\\s<>\\"']*)?""", RegexOption.IGNORE_CASE)
+            .find(sharedText)?.value
+            ?.trimEnd('.', ',', ';', ':', ')', ']', '}', '!', '?')
+            ?: return null
+        return if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) {
+            candidate
+        } else {
+            "https://$candidate"
+        }
+    }
 
     private fun isIpLiteralHost(host: String): Boolean =
         host.contains(':') || host.matches(Regex("""\d{1,3}(?:\.\d{1,3}){3}"""))
