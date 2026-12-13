@@ -554,14 +554,15 @@ class _ModulePageState extends State<ModulePage> {
                 final port = portText.isEmpty ? null : int.tryParse(portText);
                 if (portText.isNotEmpty && (port == null || port < 1 || port > 65535)) return;
                 final selectedApp = targetType == 'packageName'
-                    ? firewallApps.cast<Map<String, dynamic>>().where(
+                    ? firewallApps.firstWhere(
                         (app) => app['packageName']?.toString() == selectedPackage,
-                      ).firstOrNull
-                    : null;
+                        orElse: () => <String, dynamic>{},
+                      )
+                    : <String, dynamic>{};
                 Navigator.pop(dialogContext, {
                   'targetType': targetType,
                   'target': target,
-                  if (selectedApp != null) 'appUid': selectedApp['uid'].toString(),
+                  if (selectedApp.isNotEmpty) 'appUid': selectedApp['uid'].toString(),
                   'port': portText,
                   'action': action, 'protocol': protocol, 'reason': reasonController.text.trim(),
                 });
