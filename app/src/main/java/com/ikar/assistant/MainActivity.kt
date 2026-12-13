@@ -588,7 +588,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "getInstalledAppScanStatus" -> respond(result, installedAppScanStatus())
                 "getFirewallRules" -> respond(result, mapOf("rules" to firewallRulesPayload()))
-                "getFirewallApps" -> respond(result, firewallAppsPayload())
+                "getFirewallApps" -> respond(result, mapOf("apps" to firewallAppsPayload()))
                 "saveFirewallRule" -> {
                     val payload = call.argument<Map<String, Any?>>("rule")
                     if (payload == null) {
