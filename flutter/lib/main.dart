@@ -553,16 +553,9 @@ class _ModulePageState extends State<ModulePage> {
                 final portText = portController.text.trim();
                 final port = portText.isEmpty ? null : int.tryParse(portText);
                 if (portText.isNotEmpty && (port == null || port < 1 || port > 65535)) return;
-                final selectedApp = targetType == 'packageName'
-                    ? firewallApps.firstWhere(
-                        (app) => app['packageName']?.toString() == selectedPackage,
-                        orElse: () => <String, dynamic>{},
-                      )
-                    : <String, dynamic>{};
                 Navigator.pop(dialogContext, {
                   'targetType': targetType,
                   'target': target,
-                  if (selectedApp.isNotEmpty) 'appUid': selectedApp['uid'].toString(),
                   'port': portText,
                   'action': action, 'protocol': protocol, 'reason': reasonController.text.trim(),
                 });
@@ -585,7 +578,6 @@ class _ModulePageState extends State<ModulePage> {
         'action': draft['action'],
         'protocol': draft['protocol'],
         'reason': draft['reason'],
-        if ((draft['appUid'] ?? '').isNotEmpty) 'appUid': int.parse(draft['appUid']!),
         if ((draft['port'] ?? '').isNotEmpty) 'port': int.parse(draft['port']!),
         draft['targetType']!: draft['target'],
       };
