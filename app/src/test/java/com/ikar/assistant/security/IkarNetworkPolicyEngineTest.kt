@@ -94,6 +94,16 @@ class IkarNetworkPolicyEngineTest {
         assertEquals("specific", engine.evaluate(flow, listOf(broad, specific)).ruleId)
     }
 
+    @Test fun packageRuleMatchesOnlyTheAttributedInstalledApplication() {
+        val appRule = rule("chrome", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
+            .copy(packageName = "com.android.chrome")
+        assertEquals(IkarNetworkPolicyEngine.Action.BLOCK, engine.evaluate(flow, listOf(appRule)).action)
+        assertEquals(
+            IkarNetworkPolicyEngine.Action.ALLOW,
+            engine.evaluate(flow.copy(packageName = "com.example.other"), listOf(appRule)).action
+        )
+    }
+
     @Test fun appRuleDoesNotMatchUnknownUidEvenIfPackageNameIsPresent() {
         val unknownFlow = flow.copy(uid = null)
         val appRule = rule("chrome", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.APP_DEFAULT)
