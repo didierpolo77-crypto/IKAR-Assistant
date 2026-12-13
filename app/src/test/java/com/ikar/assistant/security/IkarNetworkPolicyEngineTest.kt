@@ -21,6 +21,13 @@ class IkarNetworkPolicyEngineTest {
         assertEquals("block", engine.evaluate(flow, listOf(block, allow)).ruleId)
     }
 
+    @Test fun logOnlyRuleProducesDistinctNonBlockingDecision() {
+        val logOnly = rule("observe", IkarNetworkPolicyEngine.Action.LOG_ONLY, IkarNetworkPolicyEngine.Source.USER)
+        val decision = engine.evaluate(flow, listOf(logOnly))
+        assertEquals(IkarNetworkPolicyEngine.Action.LOG_ONLY, decision.action)
+        assertEquals("observe", decision.ruleId)
+    }
+
     @Test fun confirmedThreatCannotBeOverriddenByAllow() {
         val decision = engine.evaluate(
             flow,
