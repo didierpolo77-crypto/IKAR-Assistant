@@ -608,9 +608,11 @@ class _ModulePageState extends State<ModulePage> {
     };
     await callNative('saveFirewallRule', {'rule': updated});
     await _loadFirewall();
-    if (mounted) setState(() => message = enabled
-        ? 'Règle activée et publiée au moteur.'
-        : 'Règle désactivée et retirée de la politique active.');
+    if (mounted) {
+      setState(() => message = enabled
+          ? 'Règle activée et publiée au moteur.'
+          : 'Règle désactivée et retirée de la politique active.');
+    }
   });
 
   Future<void> _removeFirewallRule(String id) => _run(() async {
