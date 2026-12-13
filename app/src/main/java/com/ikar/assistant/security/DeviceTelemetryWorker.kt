@@ -201,7 +201,16 @@ private object DeviceTelemetryCollector {
                 .put("antivirus", yaraEngineAvailable)
                 .put("yara", yaraInstalled)
                 .put("firewall", firewallRunning)
-                .put("web_shield", firewallRunning && policyGateInstalled)
+                // Web Shield link checking is independent of the optional VPN firewall.
+                // It covers IKAR's browser and links explicitly shared/opened with IKAR;
+                // it does not claim transparent inspection inside every third-party browser.
+                .put("web_shield", runCatching {
+                    context.packageManager.getActivityInfo(
+                        android.content.ComponentName(context, IkarSafeBrowserActivity::class.java), 0
+                    ).enabled
+                }.getOrDefault(false))
+                .put("web_shield_mode", "ikar_browser_and_shared_links_no_vpn")
+                .put("web_shield_coverage", "in_app_and_explicitly_shared_links_only")
                 .put("download_monitoring", securityPrefs.getBoolean("folder_monitoring_enabled", false))
                 .put("notification_monitoring", notificationPrefs.getBoolean("listener_connected", false))
                 .put("background_monitoring", scanFrequency != "onDemand"))
