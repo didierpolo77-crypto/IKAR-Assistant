@@ -35,3 +35,23 @@ Aucune fusion ni cherry-pick n'a été nécessaire à ce stade : les correctifs 
 ## Limites de validation
 
 Cet audit est une comparaison de sources et d'historique GitHub. Il ne prouve pas que l'application installée fonctionne correctement. Les tests de compilation, l'APK signé, le test sur l'Infinix et la résolution de l'ANR restent à valider séparément.
+
+## Nettoyage des intégrations retirées — 2026-12-15
+
+Correctifs appliqués sur la branche de référence :
+
+- Retrait des actions MethodChannel qui enregistraient des clés ou programmaient MalwareBazaar, ThreatFox et URLhaus.
+- Ajout au démarrage d'une annulation des travaux WorkManager persistants associés aux anciens flux (URLhaus, ThreatFox et MalwareBazaar), afin que les anciennes planifications déjà enregistrées ne continuent pas après mise à jour.
+- Suppression de ces flux de l'analyse des fichiers sélectionnés, des APK installés et des téléchargements ; les analyses locales SHA-256/YARA et le catalogue public retenu sont conservés.
+- Retrait des appels ThreatFox et des anciennes listes URLhaus du navigateur intégré et du snapshot pare-feu.
+- Les règles de domaines bloqués ajoutées explicitement par l'utilisateur restent actives ; les anciennes lignes de flux conservées dans SQLite ne sont plus utilisées pour bloquer.
+- Nettoyage de l'écran de diagnostic : seules YARA Forge Full et les sources Aprensec, TweetFeed et CISA KEV y sont présentées.
+- Le bouton d'actualisation globale programme désormais YARA Forge Full et le catalogue public.
+
+Les fichiers historiques d'intégration et leurs données locales n'ont pas été supprimés : ils sont conservés pour préserver l'historique et éviter toute perte de données. Ils ne sont plus appelés par le parcours actif examiné.
+
+### Validation
+
+- Vérification des références dans les fichiers Android/Flutter modifiés : aucune action de clé ni aucun appel actif aux anciens flux ne subsiste dans les parcours scanner, navigateur, pare-feu et écran de diagnostic.
+- Les workflows GitHub Actions ont été déclenchés par les commits de la branche ; résultat final de compilation/analyse encore en attente au moment de cette mise à jour.
+- Le test sur appareil Infinix X6532C et la validation de l'ANR restent à effectuer. Aucun APK n'est déclaré livré avant la fin des workflows et les tests d'installation.
