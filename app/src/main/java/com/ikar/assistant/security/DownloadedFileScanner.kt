@@ -128,7 +128,7 @@ object DownloadedFileScanner {
                             context.contentResolver.getType(item.uri),
                             header
                         )
-                        val report = FileScanner.scan(context, item.uri, enrichOnline = false)
+                        val report = FileScanner.scan(context, item.uri)
                         scanned++
 
                         var archiveFindings = emptyList<String>()
