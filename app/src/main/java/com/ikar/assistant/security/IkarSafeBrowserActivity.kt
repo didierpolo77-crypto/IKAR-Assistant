@@ -165,7 +165,7 @@ class IkarSafeBrowserActivity : Activity() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
                     val host = normalizeHost(request.url.host.orEmpty())
                     if (!request.isForMainFrame && (host == null || isIpLiteralHost(host) ||
-                        runCatching { ThreatIntelStore.isCustomBlockedHost(this@IkarSafeBrowserActivity, host), 70) }.getOrDefault(false))
+                        runCatching { ThreatIntelStore.isCustomBlockedHost(this@IkarSafeBrowserActivity, host) }.getOrDefault(false))
                     ) {
                         val total = blockedThreatRequests.incrementAndGet()
                         mainHandler.post {
@@ -361,8 +361,7 @@ class IkarSafeBrowserActivity : Activity() {
         }
         val host = runCatching { java.net.IDN.toASCII(rawHost.trimEnd('.'), java.net.IDN.USE_STD3_ASCII_RULES).lowercase() }.getOrDefault("")
         val threatMatch = runCatching {
-            ThreatIntelStore.isCustomBlockedHost(this, host) ||
-                ThreatIntelStore.isCustomBlockedHost(this, rawUrl)
+            ThreatIntelStore.isCustomBlockedHost(this, host)
         }.getOrDefault(false)
         if (host.isBlank() || isIpLiteralHost(host) || threatMatch) {
             status.text = "Téléchargement bloqué : domaine répertorié comme malveillant."
