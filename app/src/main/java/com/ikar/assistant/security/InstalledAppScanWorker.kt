@@ -237,17 +237,14 @@ class InstalledAppScanWorker(
             return inspectUncached(label, app, file, cacheKey, signature)
         }
 
-        val knownHash = ThreatIntelStore.isKnownSha256(applicationContext, hash)
         val findings = mutableListOf<String>()
-        if (knownHash) findings += "SHA-256 présent dans les indicateurs URLhaus"
         if (matches.isNotEmpty()) findings += "Règle(s) YARA déclenchée(s) : ${matches.joinToString(", ")}"
-        malwareBazaarFinding(hash, matches, knownHash)?.let(findings::add)
         val detail = if (findings.isEmpty()) null else
             "$label (${app.packageName}) — ${file.name} : ${findings.joinToString("; ")}. Moteur : $engineLabel. Vérification humaine recommandée."
         if (detail != null) AntivirusScanHistory.record(
             applicationContext, "$label/${file.name}", hash,
-            if (knownHash) "Correspondance SHA-256 URLhaus" else "Règle YARA déclenchée",
-            listOf(engineLabel, "SHA-256", "URLhaus")
+            "Règle YARA déclenchée",
+            listOf(engineLabel, "SHA-256")
         )
         return ApkInspection(detail, engineLabel.contains("sous-ensemble", ignoreCase = true) || engineLabel.contains("indisponible", ignoreCase = true))
     }
@@ -286,48 +283,16 @@ class InstalledAppScanWorker(
             .putString("engine:$cacheKey", engine)
             .apply()
 
-        val knownHash = ThreatIntelStore.isKnownSha256(applicationContext, hash)
         val findings = mutableListOf<String>()
-        if (knownHash) findings += "SHA-256 présent dans les indicateurs URLhaus"
         if (matches.isNotEmpty()) findings += "Règle(s) YARA déclenchée(s) : ${matches.joinToString(", ")}"
-        malwareBazaarFinding(hash, matches, knownHash)?.let(findings::add)
         val detail = if (findings.isEmpty()) null else
             "$label (${app.packageName}) — ${file.name} : ${findings.joinToString("; ")}. Moteur : $engine. Vérification humaine recommandée."
         AntivirusScanHistory.record(
             applicationContext, "$label/${file.name}", hash,
             detail ?: "Aucun indicateur détecté par les règles locales disponibles",
-            listOf("SHA-256", engine, "URLhaus")
+            listOf("SHA-256", engine)
         )
         return ApkInspection(detail, partial = !native.available)
-    }
-
-    /**
-     * Enrich only positive local indicators. Clean APKs do not trigger network lookups.
-     * Exact SHA-256 matches are distinguished from YARA-related sample families.
-     */
-    private fun malwareBazaarFinding(
-        sha256: String,
-        matchedRules: List<String>,
-        knownUrlhausHash: Boolean
-    ): String? {
-        if (!knownUrlhausHash && matchedRules.isEmpty()) return null
-        val report = MalwareBazaarClient.enrich(applicationContext, sha256, matchedRules)
-        return when {
-            report == null -> null
-            report.exactHashMatch -> buildString {
-                append("Correspondance exacte MalwareBazaar")
-                report.family?.let { append(" — famille : ").append(it) }
-                report.sampleName?.let { append(" — nom : ").append(it) }
-                if (report.tags.isNotEmpty()) append(" — tags : ").append(report.tags.take(8).joinToString(", "))
-            }
-            report.relatedRuleFamilies.isNotEmpty() -> {
-                val related = report.relatedRuleFamilies.entries.joinToString("; ") { (rule, families) ->
-                    "$rule : ${families.take(5).joinToString(", ")}"
-                }
-                "Familles liées aux règles YARA (pas une identification exacte) : $related"
-            }
-            else -> report.status.take(180)
-        }
     }
 
     /** Quiet completion notice proves that a scheduled background scan actually ran. */
