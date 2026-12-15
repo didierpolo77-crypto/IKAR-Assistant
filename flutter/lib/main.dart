@@ -1319,58 +1319,6 @@ class DiagnosticPage extends StatelessWidget {
     ),
   );
 
-  Future<void> _configureKey(BuildContext context, String method, String title) async {
-    final controller = TextEditingController();
-    final key = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(labelText: 'Auth-Key'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Enregistrer')),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (key == null || key.isEmpty) return;
-    try {
-      final saved = await callNative(method, {'key': key});
-      if (saved['saved'] != true || saved['verified'] != true) {
-        throw Exception('Android n’a pas confirmé la relecture de la clé chiffrée.');
-      }
-      final message = (saved['message'] as String?)?.trim();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          duration: const Duration(seconds: 6),
-          content: Text(message?.isNotEmpty == true
-              ? message!
-              : '$title enregistrée et vérifiée.'),
-        ));
-      }
-    } on PlatformException catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          duration: const Duration(seconds: 8),
-          content: Text('Erreur Android ${error.code} : ${error.message ?? "détail indisponible"}'),
-        ));
-      }
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          duration: const Duration(seconds: 8),
-          content: Text('Enregistrement impossible : $error'),
-        ));
-      }
-    }
-  }
-
   Widget _row(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Row(children: [
