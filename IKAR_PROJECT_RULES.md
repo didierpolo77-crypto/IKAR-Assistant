@@ -1,6 +1,6 @@
 # IKAR — Project Rules and Active Scope
 
-Last updated: 2026-12-13
+Last updated: 2026-12-15
 
 This document is the source of truth for future IKAR development and release decisions.
 
@@ -59,3 +59,10 @@ This is a scope decision, not permission to delete historical code or branches. 
 - For every proposed change from another branch, record its source, purpose, files/commits to port, and tests.
 - Keep one canonical integration line and create focused feature/fix branches only when needed; merge them back only after review and tests.
 - Update this document whenever the user explicitly changes the active product scope.
+
+## 7. Retired integration handling
+
+- Historical source files and local data may remain in the repository for traceability, but must not be called by active scanning, Web Shield, firewall, dashboard, or update flows.
+- Cancel persisted WorkManager jobs for retired feeds when the app starts; do not rely only on removing future scheduling calls.
+- Active domain blocking must use explicit user-defined rules or a currently approved source. Do not treat dormant legacy feed rows as active threat intelligence.
+- Current approved catalogue display: YARA Forge Full; Aprensec; TweetFeed community reports (unverified); CISA KEV vulnerability records.
