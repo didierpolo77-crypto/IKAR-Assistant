@@ -936,7 +936,7 @@ class _ModulePageState extends State<ModulePage> {
           })),
           ...((firewall?['limitations'] as List? ?? []).map((e) => _notice('• $e'))),
         ] else if (title == 'Web Shield') ...[
-          _notice('MODE 1 — SANS VPN : le navigateur intégré IKAR vérifie les destinations avec Safe Browsing Android, les indicateurs URLhaus disponibles localement et le blocage des pisteurs connus. Cette protection ne couvre que les pages et ressources chargées dans ce navigateur.'),
+          _notice('MODE 1 — SANS VPN : le navigateur intégré IKAR vérifie les destinations avec Safe Browsing Android, les règles de domaines bloqués définies par l’utilisateur et le blocage des pisteurs connus. Cette protection ne couvre que les pages et ressources chargées dans ce navigateur.'),
           const SizedBox(height: 10),
           _action('Ouvrir la navigation protégée (sans VPN)', Icons.open_in_browser, () => _run(() async {
             await callNative('openSafeBrowser');
@@ -1160,11 +1160,10 @@ class DiagnosticPage extends StatelessWidget {
     final firewall = await callNative('getFirewallStatus');
     final downloads = await callNative('getDownloadMonitoringStatus');
     final storage = await callNative('getStorageAccessStatus');
-    final threatIntel = await callNative('getThreatIntelStatus');
     final publicIntel = await callNative('getPublicIntelStatus');
     final runtime = await callNative('getRuntimeAccessStatus');
     final startup = await callNative('getStartupDiagnostics');
-    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'threatIntel': threatIntel, 'publicIntel': publicIntel, 'runtime': runtime, 'startup': startup};
+    return {'device': device, 'security': security, 'yara': yara, 'firewall': firewall, 'downloads': downloads, 'storage': storage, 'publicIntel': publicIntel, 'runtime': runtime, 'startup': startup};
   }
 
   @override
@@ -1186,7 +1185,6 @@ class DiagnosticPage extends StatelessWidget {
         final firewall = d['firewall'] as Map<String, dynamic>;
         final downloads = d['downloads'] as Map<String, dynamic>;
         final storage = d['storage'] as Map<String, dynamic>;
-        final threatIntel = d['threatIntel'] as Map<String, dynamic>;
         final publicIntel = d['publicIntel'] as Map<String, dynamic>;
         final runtime = d['runtime'] as Map<String, dynamic>;
         final startup = d['startup'] as Map<String, dynamic>;
@@ -1287,34 +1285,19 @@ class DiagnosticPage extends StatelessWidget {
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Synchronisation du catalogue public programmée. Actualise le diagnostic après son exécution.')));
           }, icon: const Icon(Icons.sync), label: const Text('Actualiser le catalogue public')),
           const SizedBox(height: 16),
-          const Text('BASE LOCALE MALWAREBAZAAR', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-          _row('Empreintes SHA-256 locales', '${threatIntel['malwareBazaarCount'] ?? 0}'),
-          _row('Clé API', threatIntel['malwareBazaarKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
-          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['malwareBazaarStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
-          FilledButton.icon(onPressed: () => _configureKey(context, 'saveAbuseChAuthKey', 'Clé commune abuse.ch'), icon: const Icon(Icons.key), label: const Text('Enregistrer la clé abuse.ch (une seule fois)')),
+          const Text('SOURCES DE RENSEIGNEMENT ACTIVES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          const Text('YARA Forge Full analyse les fichiers localement. Le catalogue public utilise Aprensec, les signalements communautaires TweetFeed et CISA KEV pour les vulnérabilités. Les flux Abuse.ch ne sont plus utilisés.', style: TextStyle(color: muted, height: 1.4)),
           const SizedBox(height: 16),
-          const Text('BASE URLHAUS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-          _row('URLs malveillantes locales', '${threatIntel['urlhausUrlCount'] ?? 0}'),
-          _row('Empreintes de payload SHA-256', '${threatIntel['urlhausHashCount'] ?? 0}'),
-          _row('Clé API', threatIntel['urlhausKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
-          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['urlhausStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
-          const SizedBox(height: 16),
-          const Text('BASE LOCALE THREATFOX — IOC', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-          _row('Indicateurs conservés', '${threatIntel['threatFoxCount'] ?? 0}'),
-          _row('Indicateurs non expirés', '${threatIntel['threatFoxActiveCount'] ?? 0}'),
-          _row('Clé API', threatIntel['threatFoxKeyConfigured'] == true ? 'Configurée' : 'Non configurée'),
-          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${threatIntel['threatFoxStatus'] ?? 'État indisponible'}', style: const TextStyle(color: muted, height: 1.3))),
-          const Text('ThreatFox conserve les métadonnées IOC séparément de MalwareBazaar et URLhaus. La base locale garde les anciennes entrées, mais les indicateurs sont considérés expirés après six mois.', style: TextStyle(color: muted, height: 1.3)),
-          const SizedBox(height: 16),
-          const Text('ACTUALISATION GLOBALE DES BASES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
-          const Text("IKAR réutilise automatiquement la clé abuse.ch déjà enregistrée : aucune nouvelle saisie à chaque mise à jour. YARA Forge se met à jour sans clé. Les trois flux abuse.ch sont synchronisés en arrière-plan dès qu’une clé est déjà disponible.", style: TextStyle(color: muted, height: 1.3)),
+          const Text('ACTUALISATION DES BASES ACTIVES', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          const Text('YARA Forge Full et le catalogue public sont actualisés séparément. Les résultats et les dates affichés proviennent des états locaux réels.', style: TextStyle(color: muted, height: 1.4)),
           FilledButton.icon(onPressed: () async {
             final result = await native.invokeMethod<Map>('updateAllThreatDatabasesNow');
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
               result?['message']?.toString() ?? 'Actualisations programmées.'
             )));
-          }, icon: const Icon(Icons.sync), label: const Text('Actualiser les quatre bases')),
+          }, icon: const Icon(Icons.sync), label: const Text('Actualiser YARA et le catalogue public')),
+          const SizedBox(height: 16),
           const SizedBox(height: 16),
           const Text('FONCTIONNEMENT EN ARRIÈRE-PLAN', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           _row('Optimisation batterie', runtime['batteryOptimizationExempt'] == true ? 'IKAR exempté' : 'Optimisation Android active'),
