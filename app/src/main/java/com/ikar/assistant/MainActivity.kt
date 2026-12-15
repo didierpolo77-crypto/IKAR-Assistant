@@ -35,13 +35,7 @@ import com.ikar.assistant.security.IkarDnsFirewallService
 import com.ikar.assistant.security.IkarFirewallRuleStore
 import com.ikar.assistant.security.IkarNetworkPolicyEngine
 import com.ikar.assistant.security.InstalledAppScanScheduler
-import com.ikar.assistant.security.MalwareBazaarStore
-import com.ikar.assistant.security.MalwareBazaarSyncScheduler
-import com.ikar.assistant.security.MalwareBazaarIntelStore
 import com.ikar.assistant.security.ThreatIntelStore
-import com.ikar.assistant.security.ThreatIntelScheduler
-import com.ikar.assistant.security.ThreatFoxStore
-import com.ikar.assistant.security.ThreatFoxScheduler
 import com.ikar.assistant.security.NativeYaraEngine
 import com.ikar.assistant.security.RansomwareRecoveryVault
 import com.ikar.assistant.security.SecurityCenter
@@ -420,161 +414,18 @@ class MainActivity : FlutterActivity() {
                 }
                 "getSecurityCapabilities" -> respond(result, securityCapabilities())
                 "getYaraDatabaseStatus" -> respond(result, YaraForgeRulesStatus.diagnostic(this))
-                "getThreatIntelStatus" -> io.execute {
-                    try {
-                        val payload = mapOf(
-                            "malwareBazaarCount" to MalwareBazaarIntelStore.count(this),
-                            "malwareBazaarLastSync" to MalwareBazaarIntelStore.lastSuccessfulSync(this),
-                            "malwareBazaarStatus" to MalwareBazaarIntelStore.status(this),
-                            "malwareBazaarKeyConfigured" to MalwareBazaarStore.hasAuthKey(this),
-                            "urlhausUrlCount" to ThreatIntelStore.indicatorCount(this),
-                            "urlhausHashCount" to ThreatIntelStore.hashCount(this),
-                            "urlhausLastSync" to ThreatIntelStore.lastUpdatedAt(this),
-                            "urlhausStatus" to ThreatIntelStore.updateStatus(this),
-                            "urlhausKeyConfigured" to ThreatIntelStore.hasAuthKey(this),
-                            "threatFoxCount" to ThreatFoxStore.count(this),
-                            "threatFoxActiveCount" to ThreatFoxStore.activeCount(this),
-                            "threatFoxLastSync" to ThreatFoxStore.lastSync(this),
-                            "threatFoxStatus" to ThreatFoxStore.status(this),
-                            "threatFoxKeyConfigured" to ThreatFoxStore.hasKey(this)
-                        )
-                        mainHandler.post { respond(result, payload) }
-                    } catch (error: Exception) {
-                        mainHandler.post { fail(result, "THREAT_INTEL_STATUS_FAILED", error.localizedMessage ?: "État des bases indisponible.") }
-                    }
-                }
-                "saveMalwareBazaarAuthKey" -> {
-                    val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) {
-                        fail(result, "INVALID_MALWAREBAZAAR_KEY", "Auth-Key MalwareBazaar trop courte (minimum 16 caractères).")
-                    } else {
-                        try {
-                            MalwareBazaarStore.saveAuthKey(this, key)
-                            check(MalwareBazaarStore.hasAuthKey(this) && MalwareBazaarStore.readAuthKey(this) == key) {
-                                "La clé a été écrite mais sa relecture chiffrée a échoué."
-                            }
-                            var scheduleWarning: String? = null
-                            try {
-                                MalwareBazaarSyncScheduler.enable(this)
-                                MalwareBazaarSyncScheduler.updateNow(this)
-                            } catch (scheduleError: Exception) {
-                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
-                            }
-                            respond(result, mapOf(
-                                "saved" to true,
-                                "verified" to true,
-                                "scheduled" to (scheduleWarning == null),
-                                "message" to (scheduleWarning ?: "Clé MalwareBazaar enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")
-                            ))
-                        } catch (error: Exception) {
-                            Log.e("IKAR", "MalwareBazaar Auth-Key save failed", error)
-                            fail(result, "MALWAREBAZAAR_KEY_SAVE_FAILED", "Enregistrement MalwareBazaar impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
-                        }
-                    }
-                }
-                "updateMalwareBazaarNow" -> {
-                    MalwareBazaarSyncScheduler.updateNow(this)
-                    respond(result, mapOf("scheduled" to MalwareBazaarStore.hasAuthKey(this), "message" to "Synchronisation MalwareBazaar programmée si une clé est configurée."))
-                }
-                "saveUrlhausAuthKey" -> {
-                    val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) {
-                        fail(result, "INVALID_URLHAUS_KEY", "Auth-Key URLhaus trop courte (minimum 16 caractères).")
-                    } else {
-                        try {
-                            ThreatIntelStore.saveAuthKey(this, key)
-                            check(ThreatIntelStore.hasAuthKey(this) && ThreatIntelStore.readAuthKey(this) == key) {
-                                "La clé URLhaus a été écrite mais sa relecture chiffrée a échoué."
-                            }
-                            var scheduleWarning: String? = null
-                            try {
-                                ThreatIntelScheduler.enable(this)
-                                ThreatIntelScheduler.updateNow(this)
-                            } catch (scheduleError: Exception) {
-                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
-                            }
-                            respond(result, mapOf("saved" to true, "verified" to true, "scheduled" to (scheduleWarning == null),
-                                "message" to (scheduleWarning ?: "Clé URLhaus enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")))
-                        } catch (error: Exception) {
-                            Log.e("IKAR", "URLhaus Auth-Key save failed", error)
-                            fail(result, "URLHAUS_KEY_SAVE_FAILED", "Enregistrement URLhaus impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
-                        }
-                    }
-                }
-                "updateUrlhausNow" -> {
-                    ThreatIntelScheduler.updateNow(this)
-                    respond(result, mapOf("scheduled" to ThreatIntelStore.hasAuthKey(this), "message" to "Synchronisation URLhaus programmée si une clé est configurée."))
-                }
-                "saveThreatFoxAuthKey" -> {
-                    val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) {
-                        fail(result, "INVALID_THREATFOX_KEY", "Auth-Key ThreatFox trop courte (minimum 16 caractères).")
-                    } else {
-                        try {
-                            ThreatFoxStore.saveKey(this, key)
-                            check(ThreatFoxStore.hasKey(this) && ThreatFoxStore.readKey(this) == key) {
-                                "La clé ThreatFox a été écrite mais sa relecture chiffrée a échoué."
-                            }
-                            var scheduleWarning: String? = null
-                            try {
-                                ThreatFoxScheduler.enable(this)
-                                ThreatFoxScheduler.updateNow(this)
-                            } catch (scheduleError: Exception) {
-                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
-                            }
-                            respond(result, mapOf("saved" to true, "verified" to true, "scheduled" to (scheduleWarning == null),
-                                "message" to (scheduleWarning ?: "Clé ThreatFox enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")))
-                        } catch (error: Exception) {
-                            Log.e("IKAR", "ThreatFox Auth-Key save failed", error)
-                            fail(result, "THREATFOX_KEY_SAVE_FAILED", "Enregistrement ThreatFox impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
-                        }
-                    }
-                }
-                "updateThreatFoxNow" -> {
-                    ThreatFoxScheduler.updateNow(this)
-                    respond(result, mapOf("scheduled" to ThreatFoxStore.hasKey(this), "message" to "Synchronisation ThreatFox programmée si une clé est configurée."))
-                }
-                "saveAbuseChAuthKey" -> {
-                    val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) {
-                        fail(result, "INVALID_ABUSECH_KEY", "Clé abuse.ch trop courte (minimum 16 caractères).")
-                    } else {
-                        try {
-                            // abuse.ch issues one Auth-Key for its community APIs. Store it
-                            // separately in each encrypted module store for backwards compatibility.
-                            ThreatIntelStore.saveAuthKey(this, key)
-                            ThreatFoxStore.saveKey(this, key)
-                            MalwareBazaarStore.saveAuthKey(this, key)
-                            check(ThreatIntelStore.readAuthKey(this) == key &&
-                                ThreatFoxStore.readKey(this) == key &&
-                                MalwareBazaarStore.readAuthKey(this) == key) {
-                                "La clé commune a été enregistrée mais sa vérification chiffrée a échoué."
-                            }
-                            ThreatIntelScheduler.enable(this)
-                            ThreatIntelScheduler.updateNow(this)
-                            ThreatFoxScheduler.enable(this)
-                            ThreatFoxScheduler.updateNow(this)
-                            MalwareBazaarSyncScheduler.enable(this)
-                            MalwareBazaarSyncScheduler.updateNow(this)
-                            respond(result, mapOf(
-                                "saved" to true,
-                                "verified" to true,
-                                "scheduled" to true,
-                                "message" to "Clé abuse.ch commune enregistrée et vérifiée. Les synchronisations URLhaus, ThreatFox et MalwareBazaar sont programmées."
-                            ))
-                        } catch (error: Exception) {
-                            Log.e("IKAR", "abuse.ch shared Auth-Key save failed", error)
-                            fail(result, "ABUSECH_KEY_SAVE_FAILED",
-                                "Enregistrement de la clé commune impossible : ${error.localizedMessage ?: error.javaClass.simpleName}.")
-                        }
-                    }
-                }
+                "getThreatIntelStatus" -> respond(result, mapOf(
+                    "status" to "Sources Abuse.ch retirées du périmètre actif.",
+                    "activeSources" to listOf("YARA Forge Full", "Aprensec", "TweetFeed", "CISA KEV")
+                ))
                 "updateAllThreatDatabasesNow" -> {
                     YaraForgeRulesScheduler.updateNow(this)
+                    PublicIntelScheduler.updateNow(this)
                     respond(result, mapOf(
                         "scheduled" to true,
                         "yaraScheduled" to true,
-                        "message" to "La mise à jour de YARA Forge Full a été mise en file d'attente. Les flux Abuse.ch retirés ne sont plus sollicités."
+                        "publicIntelScheduled" to true,
+                        "message" to "Mises à jour YARA Forge Full et du catalogue public programmées."
                     ))
                 }
                 "updateYaraDatabaseNow" -> {
