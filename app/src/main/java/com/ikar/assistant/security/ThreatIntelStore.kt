@@ -17,8 +17,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * URLhaus indicators are stored in indexed SQLite tables without an application-defined
- * row limit. The Auth-Key remains encrypted with Android Keystore AES-GCM.
+ * Local user-defined blocked hosts are stored in indexed SQLite. Retired feed rows
+ * remain dormant for compatibility and are not used for active blocking or updates.
  */
 object ThreatIntelStore {
     data class HostIndicator(val host: String, val root: Boolean)
@@ -282,7 +282,7 @@ object ThreatIntelStore {
     fun loadHostIndicators(context: Context): List<HostIndicator> {
         val result = mutableListOf<HostIndicator>()
         database(context).rawQuery(
-            "SELECT DISTINCT host, is_root FROM indicators WHERE kind IN ('url', 'custom_block') AND host IS NOT NULL",
+            "SELECT DISTINCT host, is_root FROM indicators WHERE kind = 'custom_block' AND host IS NOT NULL",
             null
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -292,11 +292,14 @@ object ThreatIntelStore {
         return result
     }
 
-    fun isKnownMaliciousHost(context: Context, rawHost: String): Boolean {
-        val host = rawHost.trim().trimEnd('.').lowercase()
-        if (host.isBlank()) return false
+    fun isKnownMaliciousHost(context: Context, rawHost: String): Boolean =
+        isCustomBlockedHost(context, rawHost)
+
+    /** Only explicit user rules participate in active blocking; retired feed rows are ignored. */
+    fun isCustomBlockedHost(context: Context, rawHost: String): Boolean {
+        val host = normalizeCustomHost(rawHost) ?: return false
         return database(context).rawQuery(
-            """SELECT 1 FROM indicators WHERE kind IN ('url', 'custom_block')
+            """SELECT 1 FROM indicators WHERE kind = 'custom_block'
                 AND (host = ? OR (is_root = 1 AND ? LIKE '%.' || host)) LIMIT 1""",
             arrayOf(host, host)
         ).use { it.moveToFirst() }
