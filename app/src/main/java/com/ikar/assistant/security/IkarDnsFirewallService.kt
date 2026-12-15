@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * The loopback SOCKS5 relay passively observes plaintext DNS A/AAAA answers
  * (UDP/53 and TCP/53) into a bounded TTL cache. Original-flow callbacks correlate
- * destination IPs with URLhaus and high-confidence ThreatFox host snapshots.
+ * destination IPs with explicit user-defined blocked-host rules.
  * DoH/DoT/DoQ payloads remain encrypted and cannot be domain-classified here.
  */
 class IkarDnsFirewallService : VpnService() {
