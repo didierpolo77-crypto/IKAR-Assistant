@@ -208,14 +208,9 @@ object ThreatIntelStore {
             .apply()
     }
 
-    fun isKnownSha256(context: Context, sha256: String): Boolean {
-        val normalized = sha256.trim().lowercase()
-        if (!normalized.matches(Regex("[a-f0-9]{64}"))) return false
-        return database(context).rawQuery(
-            "SELECT 1 FROM indicators WHERE kind = 'sha256' AND indicator = ? LIMIT 1",
-            arrayOf(normalized)
-        ).use { it.moveToFirst() }
-    }
+    /** Retired URLhaus hashes are retained on disk but are never used as active detections. */
+    @Deprecated("Retired feed data is not an active detection source.")
+    fun isKnownSha256(context: Context, sha256: String): Boolean = false
 
     fun hashCount(context: Context): Int =
         database(context).rawQuery("SELECT COUNT(*) FROM indicators WHERE kind = 'sha256'", null)
@@ -267,15 +262,11 @@ object ThreatIntelStore {
         return result
     }
 
+    /** Retired feed URLs are ignored; only explicit user block rules can match. */
     fun isKnownMalicious(context: Context, rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
         val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
-        val exact = rawUrl.trim()
-        return database(context).rawQuery(
-            """SELECT 1 FROM indicators WHERE kind = 'url' AND
-                (indicator = ? OR (is_root = 1 AND host = ?)) LIMIT 1""",
-            arrayOf(exact, host)
-        ).use { it.moveToFirst() }
+        return isCustomBlockedHost(context, host)
     }
 
     /** Load a compact immutable snapshot for the packet path; callers must not query SQLite per flow. */
