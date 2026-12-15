@@ -94,6 +94,17 @@ class MainActivity : FlutterActivity() {
         // must not block Activity.onCreate and make the launcher appear to crash.
         mainHandler.postDelayed({
             startupIo.execute {
+            startupStep("retired_feed_work_cancel") {
+                val workManager = androidx.work.WorkManager.getInstance(applicationContext)
+                listOf(
+                    "ikar_urlhaus_threat_intel",
+                    "ikar_urlhaus_threat_intel_now",
+                    "ikar_threatfox_daily",
+                    "ikar_threatfox_now",
+                    "ikar_malwarebazaar_incremental_sync",
+                    "ikar_malwarebazaar_incremental_sync_now"
+                ).forEach { workManager.cancelUniqueWork(it) }
+            }
             startupStep("native_yara") { NativeYaraEngine.initialize() }
             startupStep("installed_app_scan_schedule") {
                 val frequency = protectionSettings()["scanFrequency"] as String
@@ -1048,7 +1059,7 @@ class MainActivity : FlutterActivity() {
                 val uri = data.data!!
                 io.execute {
                     try {
-                        val report = FileScanner.scan(this, uri, enrichOnline = false)
+                        val report = FileScanner.scan(this, uri)
                         val payload = mapOf(
                             "fileName" to report.fileName,
                             "sizeBytes" to report.sizeBytes,
