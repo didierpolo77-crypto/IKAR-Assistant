@@ -5,14 +5,12 @@ import org.junit.Test
 
 class AntivirusVerdictPolicyTest {
     @Test
-    fun exactHashMatchTakesPrecedenceOverOtherSignals() {
+    fun yaraMatchRequiresReviewWithoutRetiredFeedSignals() {
         assertEquals(
-            "Malware identifié par empreinte SHA-256 — confirmation exacte",
+            "Règle YARA locale déclenchée — vérification recommandée",
             AntivirusVerdictPolicy.evaluate(
                 malformed = false,
-                exactHashMatch = true,
                 yaraMatchCount = 1,
-                urlhausMatch = true,
                 otherIndicators = true,
                 officialYaraAvailable = true
             )
@@ -25,9 +23,7 @@ class AntivirusVerdictPolicyTest {
             "Fichier invalide ou non vérifiable",
             AntivirusVerdictPolicy.evaluate(
                 malformed = true,
-                exactHashMatch = false,
                 yaraMatchCount = 0,
-                urlhausMatch = false,
                 otherIndicators = false,
                 officialYaraAvailable = true
             )
