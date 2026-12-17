@@ -1,4 +1,6 @@
 // ignore: deprecated_member_use
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -45,13 +47,26 @@ const modules = <SecurityModule>[
 ];
 
 Future<Map<String, dynamic>> callNative(String method, [Map<String, dynamic>? args]) async {
-  final envelope = await native.invokeMapMethod<String, dynamic>(method, args);
-  if (envelope == null) throw Exception('Android n’a retourné aucune réponse.');
+  // A stalled Android service must never leave a Flutter screen waiting forever.
+  // The native operation may finish later, but the UI receives a bounded failure.
+  final Map<String, dynamic>? envelope;
+  try {
+    envelope = await native
+        .invokeMapMethod<String, dynamic>(method, args)
+        .timeout(const Duration(seconds: 15));
+  } on TimeoutException {
+    throw Exception('Le service Android « $method » ne répond pas après 15 secondes. Réessaie ; les autres modules restent accessibles.');
+  } on PlatformException catch (error) {
+    throw Exception(error.message ?? 'Erreur du service Android « $method ».');
+  }
+  if (envelope == null) throw Exception('Android n’a retourné aucune réponse pour « $method ».');
   if (envelope['ok'] != true) {
-    final error = Map<String, dynamic>.from(envelope['error'] as Map? ?? {});
+    final rawError = envelope['error'];
+    final error = rawError is Map ? Map<String, dynamic>.from(rawError) : <String, dynamic>{};
     throw Exception(error['message'] ?? error['code'] ?? 'Action Android impossible.');
   }
-  return Map<String, dynamic>.from(envelope['data'] as Map? ?? {});
+  final data = envelope['data'];
+  return data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
 }
 
 class DashboardPage extends StatefulWidget {
