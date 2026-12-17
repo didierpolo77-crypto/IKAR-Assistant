@@ -6,6 +6,15 @@ import 'package:ikar_assistant/main.dart';
 
 void main() {
   testWidgets('dashboard displays real security modules and honest status', (tester) async {
+    // Return immediately for native status calls: widget tests must not leave
+    // callNative's production timeout timers pending in the fake-async clock.
+    const channel = MethodChannel('com.ikar.assistant/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async =>
+            {'ok': true, 'data': <String, dynamic>{}});
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
     await tester.pumpWidget(const IkarApp());
 
     expect(find.text('IKAR'), findsOneWidget);
@@ -131,6 +140,15 @@ void main() {
   });
 
   testWidgets('antivirus screen exposes the manual file scan action', (tester) async {
+    // The antivirus page loads native status asynchronously. Mock every
+    // unneeded method so no unresolved MethodChannel call keeps a timeout alive.
+    const channel = MethodChannel('com.ikar.assistant/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async =>
+            {'ok': true, 'data': <String, dynamic>{}});
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
     await tester.pumpWidget(const IkarApp());
 
     final antivirusCard = find.text('Antivirus local');
