@@ -34,6 +34,7 @@ object WebReputationStore {
     private const val ACTIVE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
     @Volatile private var helper: ReputationDb? = null
     @Volatile private var domainCache: List<String>? = null
+    @Volatile private var domainCacheExpiresAtMillis: Long = 0L
 
     private class ReputationDb(context: Context) :
         SQLiteOpenHelper(context.applicationContext, DB_NAME, null, 1) {
@@ -147,21 +148,36 @@ object WebReputationStore {
             db.endTransaction()
         }
         domainCache = null
+        domainCacheExpiresAtMillis = 0L
         return domains.size
     }
 
     fun activeDomains(context: Context, nowMillis: Long = System.currentTimeMillis()): List<String> {
-        domainCache?.let { return it }
+        domainCache?.let { cached ->
+            if (nowMillis < domainCacheExpiresAtMillis) return cached
+        }
         return synchronized(this) {
-            domainCache?.let { return@synchronized it }
+            domainCache?.let { cached ->
+                if (nowMillis < domainCacheExpiresAtMillis) return@synchronized cached
+            }
+            val db = database(context)
             val values = mutableListOf<String>()
-            database(context).rawQuery(
+            db.rawQuery(
                 "SELECT DISTINCT domain FROM domain_indicators WHERE expires_at > ? ORDER BY domain",
                 arrayOf(nowMillis.toString())
             ).use { cursor ->
                 while (cursor.moveToNext()) values += cursor.getString(0)
             }
-            values.toList().also { domainCache = it }
+            val nextExpiry = db.rawQuery(
+                "SELECT MIN(expires_at) FROM domain_indicators WHERE expires_at > ?",
+                arrayOf(nowMillis.toString())
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+            }
+            values.toList().also {
+                domainCache = it
+                domainCacheExpiresAtMillis = nextExpiry.takeIf { expiry -> expiry > nowMillis } ?: nowMillis
+            }
         }
     }
 
