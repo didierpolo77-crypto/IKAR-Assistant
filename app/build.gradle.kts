@@ -122,6 +122,9 @@ flutter {
 dependencies {
     // Downloaded and SHA-256 verified by scripts/fetch-hev-socks5-tunnel.sh in CI.
     implementation(files("libs/hev-socks5-tunnel.aar"))
+    implementation(files("libs/adguard-dns-libs-v2.11.2.aar"))
+    implementation("org.slf4j:slf4j-api:1.7.30")
+    implementation("org.jetbrains:annotations:23.0.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.room:room-runtime:2.8.5")
