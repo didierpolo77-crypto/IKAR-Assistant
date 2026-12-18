@@ -211,9 +211,17 @@ object WebReputationStore {
 
     fun sourceSummaries(context: Context): List<SourceSummary> {
         val summaries = mutableListOf<SourceSummary>()
+        val now = System.currentTimeMillis()
         database(context).rawQuery(
-            "SELECT source, category, count, updated_at, digest, status FROM source_state ORDER BY source",
-            null
+            """SELECT s.source, s.category, COUNT(DISTINCT d.domain) AS active_count,
+                s.updated_at, s.digest,
+                CASE WHEN COUNT(DISTINCT d.domain) = 0 THEN 'EXPIRED' ELSE s.status END
+                FROM source_state s
+                LEFT JOIN domain_indicators d
+                  ON d.source = s.source AND d.expires_at > ?
+                GROUP BY s.source, s.category, s.updated_at, s.digest, s.status
+                ORDER BY s.source""",
+            arrayOf(now.toString())
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 summaries += SourceSummary(
@@ -230,7 +238,7 @@ object WebReputationStore {
         val now = System.currentTimeMillis()
         val count = activeDomainCount(context, now)
         val lastUpdated = summaries.maxOfOrNull { it.updatedAt } ?: 0L
-        val expired = summaries.any { now - it.updatedAt > ACTIVE_WINDOW_MS }
+        val expired = summaries.any { it.count == 0 || now - it.updatedAt > ACTIVE_WINDOW_MS }
         return mapOf(
             "domainCount" to count,
             "sourceCount" to summaries.size,
