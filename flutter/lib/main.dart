@@ -40,7 +40,7 @@ const modules = <SecurityModule>[
   SecurityModule('Stockage', 'Accès partagé, diagnostic et autorisations Android', Icons.folder_open_outlined, 'Autorisation Android'),
   SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local chiffré'),
   SecurityModule('Pare-feu', 'Tunnel réseau IPv4/IPv6 et règles par application, domaine, IP ou port', Icons.public, 'Arrêté par défaut'),
-  SecurityModule('Web Shield', 'Contrôle dans le navigateur IKAR et filtrage réseau facultatif', Icons.travel_explore, 'Navigateur + VPN facultatif'),
+  SecurityModule('Web Shield', 'Filtrage DNS global, réputation des domaines et protection du navigateur', Icons.travel_explore, 'DNS sécurisé + réputation Web'),
   SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Navigateur IKAR uniquement'),
   SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'Autorisation Android requise'),
   SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Local / en ligne selon connexion'),
@@ -325,6 +325,7 @@ class _ModulePageState extends State<ModulePage> {
   Map<String, dynamic>? storageStatus;
   final TextEditingController blockedHostController = TextEditingController();
   List<String> blockedHosts = [];
+  Map<String, dynamic>? webReputation;
 
   @override
   void initState() {
@@ -383,24 +384,39 @@ class _ModulePageState extends State<ModulePage> {
 
   Future<void> _loadBlockedHosts() async {
     try {
-      final result = await callNative('getBlockedHosts');
-      if (mounted) setState(() => blockedHosts = (result['hosts'] as List? ?? const []).map((e) => e.toString()).toList());
+      final results = await Future.wait([
+        callNative('getBlockedHosts'),
+        callNative('getWebReputationStatus'),
+      ]);
+      if (mounted) setState(() {
+        blockedHosts = (results[0]['hosts'] as List? ?? const []).map((e) => e.toString()).toList();
+        webReputation = results[1];
+      });
     } catch (error) {
       if (mounted) setState(() => message = error.toString());
     }
   }
+
+  Future<void> _updateWebReputation() => _run(() async {
+    final result = await callNative('updateWebReputationNow');
+    await _loadBlockedHosts();
+    if (mounted) setState(() => message =
+      result['message']?.toString() ?? 'Mise à jour de la réputation Web planifiée.');
+  });
 
   Future<void> _addBlockedHost() => _run(() async {
     final host = blockedHostController.text.trim();
     if (host.isEmpty) throw Exception('Saisis un domaine, par exemple example.com.');
     final result = await callNative('addBlockedHost', {'host': host});
     blockedHostController.clear();
-    if (mounted) setState(() => blockedHosts = (result['hosts'] as List? ?? const []).map((e) => e.toString()).toList());
+    await _loadBlockedHosts();
+    if (mounted) setState(() => message = result['message']?.toString() ?? 'Domaine ajouté au blocage local.');
   });
 
   Future<void> _removeBlockedHost(String host) => _run(() async {
     final result = await callNative('removeBlockedHost', {'host': host});
-    if (mounted) setState(() => blockedHosts = (result['hosts'] as List? ?? const []).map((e) => e.toString()).toList());
+    await _loadBlockedHosts();
+    if (mounted) setState(() => message = result['message']?.toString() ?? 'Domaine retiré du blocage local.');
   });
 
   @override
