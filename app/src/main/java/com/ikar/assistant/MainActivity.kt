@@ -475,12 +475,14 @@ class MainActivity : FlutterActivity() {
                     check(ThreatIntelStore.addCustomBlockedHost(this, host)) {
                         "Nom de domaine invalide ou impossible à enregistrer."
                     }
+                    HevNativeFlowCallback.refreshBlockedHostIndicators(this)
                     mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this), "added" to host)
                 }
                 "removeBlockedHost" -> respondOnIo(result, "BLOCKED_HOST_REMOVE_FAILED") {
                     val host = call.argument<String>("host")?.trim().orEmpty()
                     require(host.isNotBlank()) { "Nom de domaine manquant." }
                     ThreatIntelStore.removeCustomBlockedHost(this, host)
+                    HevNativeFlowCallback.refreshBlockedHostIndicators(this)
                     mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this))
                 }
                 "getFirewallStatus" -> respondOnIo(result, "FIREWALL_STATUS_FAILED") { firewallStatus() }
