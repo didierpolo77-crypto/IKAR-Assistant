@@ -467,6 +467,22 @@ class MainActivity : FlutterActivity() {
                     respond(result, mapOf("scheduled" to true, "message" to "Mise à jour YARA Forge Full mise en file d'attente."))
                 }
                 "getFirewallStatus" -> respondOnIo(result, "FIREWALL_STATUS_FAILED") { firewallStatus() }
+                "smartScanNow" -> {
+                    val storage = downloadMonitoringStatus()
+                    val storageAvailable = storage["enabled"] == true
+                    InstalledAppScanScheduler.scanAllNow(this)
+                    if (storageAvailable) FolderAuditScheduler.runNow(this)
+                    respond(result, mapOf(
+                        "scheduled" to true,
+                        "installedAppsScheduled" to true,
+                        "sharedStorageScheduled" to storageAvailable,
+                        "scope" to storage["scope"].toString(),
+                        "message" to if (storageAvailable)
+                            "Smart Scan programmé : APK installés et stockage partagé autorisé. Les espaces privés des autres applications restent inaccessibles."
+                        else
+                            "Analyse des applications installées programmée. Pour analyser aussi le stockage partagé, autorise l'accès à tous les fichiers ou sélectionne un dossier."
+                    ))
+                }
                 "scanInstalledAppsNow" -> {
                     InstalledAppScanScheduler.scanAllNow(this)
                     respond(result, mapOf("scheduled" to true, "message" to "Analyse des applications installées mise en file d'attente."))
