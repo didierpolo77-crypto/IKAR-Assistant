@@ -31,6 +31,7 @@ object ThreatIntelStore {
     private const val COUNT = "indicator_count"
 
     @Volatile private var dbHelper: IndicatorDb? = null
+    @Volatile private var hostIndicatorCache: List<HostIndicator>? = null
 
     private class IndicatorDb(context: Context) :
         SQLiteOpenHelper(context.applicationContext, "ikar_urlhaus_indicators.db", null, 1) {
@@ -242,14 +243,24 @@ object ThreatIntelStore {
             put("is_root", 1)
             put("updated_at", System.currentTimeMillis())
         }
-        return db.insertWithOnConflict("indicators", null, row, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+        val inserted = db.insertWithOnConflict("indicators", null, row, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+        if (inserted) {
+            synchronized(this) {
+                hostIndicatorCache = hostIndicatorCache?.filterNot { it.host == host }?.plus(HostIndicator(host, true))
+            }
+        }
+        return inserted
     }
 
     fun removeCustomBlockedHost(context: Context, rawHost: String): Boolean {
         val host = normalizeCustomHost(rawHost) ?: return false
-        return database(context).delete(
+        val removed = database(context).delete(
             "indicators", "kind = ? AND host = ?", arrayOf("custom_block", host)
         ) > 0
+        if (removed) synchronized(this) {
+            hostIndicatorCache = hostIndicatorCache?.filterNot { it.host == host }
+        }
+        return removed
     }
 
     fun customBlockedHosts(context: Context): List<String> {
@@ -271,16 +282,20 @@ object ThreatIntelStore {
 
     /** Load a compact immutable snapshot for the packet path; callers must not query SQLite per flow. */
     fun loadHostIndicators(context: Context): List<HostIndicator> {
-        val result = mutableListOf<HostIndicator>()
-        database(context).rawQuery(
-            "SELECT DISTINCT host, is_root FROM indicators WHERE kind = 'custom_block' AND host IS NOT NULL",
-            null
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                result += HostIndicator(cursor.getString(0), cursor.getInt(1) == 1)
+        hostIndicatorCache?.let { return it }
+        return synchronized(this) {
+            hostIndicatorCache?.let { return@synchronized it }
+            val result = mutableListOf<HostIndicator>()
+            database(context).rawQuery(
+                "SELECT DISTINCT host, is_root FROM indicators WHERE kind = 'custom_block' AND host IS NOT NULL",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    result += HostIndicator(cursor.getString(0), cursor.getInt(1) == 1)
+                }
             }
+            result.toList().also { hostIndicatorCache = it }
         }
-        return result
     }
 
     fun isKnownMaliciousHost(context: Context, rawHost: String): Boolean =
@@ -289,11 +304,12 @@ object ThreatIntelStore {
     /** Only explicit user rules participate in active blocking; retired feed rows are ignored. */
     fun isCustomBlockedHost(context: Context, rawHost: String): Boolean {
         val host = normalizeCustomHost(rawHost) ?: return false
-        return database(context).rawQuery(
-            """SELECT 1 FROM indicators WHERE kind = 'custom_block'
-                AND (host = ? OR (is_root = 1 AND ? LIKE '%.' || host)) LIMIT 1""",
-            arrayOf(host, host)
-        ).use { it.moveToFirst() }
+        val snapshot = hostIndicatorCache ?: return loadHostIndicators(context).any { indicator ->
+            host == indicator.host || (indicator.root && host.endsWith(".${indicator.host}"))
+        }
+        return snapshot.any { indicator ->
+            host == indicator.host || (indicator.root && host.endsWith(".${indicator.host}"))
+        }
     }
 
     fun lastUpdatedAt(context: Context): Long =
