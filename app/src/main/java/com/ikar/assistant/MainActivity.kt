@@ -467,12 +467,12 @@ class MainActivity : FlutterActivity() {
                     respond(result, mapOf("scheduled" to true, "message" to "Mise à jour YARA Forge Full mise en file d'attente."))
                 }
                 "getFirewallStatus" -> respondOnIo(result, "FIREWALL_STATUS_FAILED") { firewallStatus() }
-                "smartScanNow" -> {
+                "smartScanNow" -> respondOnIo(result, "SMART_SCAN_SCHEDULE_FAILED") {
                     val storage = downloadMonitoringStatus()
                     val storageAvailable = storage["enabled"] == true
                     InstalledAppScanScheduler.scanAllNow(this)
                     if (storageAvailable) FolderAuditScheduler.runNow(this)
-                    respond(result, mapOf(
+                    mapOf(
                         "scheduled" to true,
                         "installedAppsScheduled" to true,
                         "sharedStorageScheduled" to storageAvailable,
@@ -481,11 +481,11 @@ class MainActivity : FlutterActivity() {
                             "Smart Scan programmé : APK installés et stockage partagé autorisé. Les espaces privés des autres applications restent inaccessibles."
                         else
                             "Analyse des applications installées programmée. Pour analyser aussi le stockage partagé, autorise l'accès à tous les fichiers ou sélectionne un dossier."
-                    ))
+                    )
                 }
-                "scanInstalledAppsNow" -> {
+                "scanInstalledAppsNow" -> respondOnIo(result, "ANTIVIRUS_SCAN_SCHEDULE_FAILED") {
                     InstalledAppScanScheduler.scanAllNow(this)
-                    respond(result, mapOf("scheduled" to true, "message" to "Analyse des applications installées mise en file d'attente."))
+                    mapOf("scheduled" to true, "message" to "Analyse des applications installées mise en file d'attente.")
                 }
                 "getInstalledAppScanStatus" -> respondOnIo(result, "ANTIVIRUS_STATUS_FAILED") { installedAppScanStatus() }
                 "getFirewallRules" -> respondOnIo(result, "FIREWALL_RULES_FAILED") { mapOf("rules" to firewallRulesPayload()) }
