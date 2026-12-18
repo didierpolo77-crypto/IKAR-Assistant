@@ -253,6 +253,56 @@ void main() {
     expect(smartScanRequested, isTrue);
   });
 
+  testWidgets('Web Shield manages shared blocked domains', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    final hosts = <String>['bad.example'];
+    var added = false;
+    var removed = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getBlockedHosts':
+          return {'ok': true, 'data': {'hosts': List<String>.from(hosts)}};
+        case 'addBlockedHost':
+          added = true;
+          hosts.add(call.arguments['host'] as String);
+          return {'ok': true, 'data': {'hosts': List<String>.from(hosts)}};
+        case 'removeBlockedHost':
+          removed = true;
+          hosts.remove(call.arguments['host'] as String);
+          return {'ok': true, 'data': {'hosts': List<String>.from(hosts)}};
+        default:
+          return {'ok': true, 'data': <String, dynamic>{}};
+      }
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const IkarApp());
+    final card = find.text('Web Shield');
+    await tester.ensureVisible(card);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(card);
+    await tester.pump(const Duration(milliseconds: 700));
+
+    expect(find.text('bad.example'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'evil.example');
+    await tester.tap(find.byTooltip('Ajouter le domaine'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+
+    expect(added, isTrue);
+    expect(hosts, contains('evil.example'));
+
+    await tester.tap(find.byTooltip('Retirer de la liste').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(removed, isTrue);
+    expect(hosts, isNot(contains('bad.example')));
+  });
+
   testWidgets('quarantine screen explains encrypted-copy behavior and actions', (tester) async {
     const channel = MethodChannel('com.ikar.assistant/native');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
