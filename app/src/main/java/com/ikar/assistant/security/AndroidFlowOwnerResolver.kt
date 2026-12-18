@@ -29,7 +29,7 @@ class AndroidFlowOwnerResolver(context: Context) {
     )
 
     private data class CacheEntry(
-        val uid: Int,
+        val attribution: Attribution,
         val expiresAtElapsedMs: Long
     )
 
@@ -68,7 +68,7 @@ class AndroidFlowOwnerResolver(context: Context) {
         synchronized(cache) {
             val cached = cache[key]
             if (cached != null && cached.expiresAtElapsedMs > now) {
-                return attribution(cached.uid)
+                return cached.attribution
             }
             if (cached != null) cache.remove(key)
         }
@@ -79,8 +79,9 @@ class AndroidFlowOwnerResolver(context: Context) {
 
         if (uid == Process.INVALID_UID || uid < 0) return null
 
+        val resolved = attribution(uid)
         synchronized(cache) {
-            cache[key] = CacheEntry(uid, now + CACHE_TTL_MS)
+            cache[key] = CacheEntry(resolved, now + CACHE_TTL_MS)
             while (cache.size > MAX_CACHE_ENTRIES) {
                 val eldest = cache.entries.iterator()
                 if (!eldest.hasNext()) break
@@ -88,7 +89,7 @@ class AndroidFlowOwnerResolver(context: Context) {
                 eldest.remove()
             }
         }
-        return attribution(uid)
+        return resolved
     }
 
     fun clearCache() {
