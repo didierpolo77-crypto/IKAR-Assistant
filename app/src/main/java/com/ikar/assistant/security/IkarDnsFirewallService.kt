@@ -94,7 +94,11 @@ class IkarDnsFirewallService : VpnService() {
             IkarFirewallRuleStore.load(this)
         )
 
-        val descriptor = Builder()
+        val builder = Builder()
+        // AdGuard's native DoH/DoT sockets belong to this process. Excluding IKAR itself
+        // prevents those resolver sockets from looping back into the Hev TUN.
+        builder.addDisallowedApplication(packageName)
+        val descriptor = builder
             .setSession("IKAR — pare-feu réseau")
             .setMtu(1500)
             .addAddress("198.18.0.1", 30)
@@ -142,8 +146,8 @@ class IkarDnsFirewallService : VpnService() {
     private fun updateRunningState(active: Boolean, error: String?) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putBoolean(KEY_RUNNING, active)
-            .putBoolean(KEY_DNS_RUNNING, false)
-            .putString(KEY_MODE, if (active) "VPN complet IPv4/IPv6 via Hev" else "Arrêté")
+            .putBoolean(KEY_DNS_RUNNING, active)
+            .putString(KEY_MODE, if (active) "VPN Hev + DNS chiffré AdGuard" else "Arrêté")
             .putString(KEY_LAST_ERROR, error)
             .apply()
     }
