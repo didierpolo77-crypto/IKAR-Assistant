@@ -682,7 +682,7 @@ class _ModulePageState extends State<ModulePage> {
         )),
         if (title == 'Antivirus local') ...[
           _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les analyses périodiques sont planifiées par Android; leur exécution peut être retardée par les restrictions de batterie du fabricant. La notification de fin confirme chaque analyse réellement exécutée. Les résultats heuristiques ou YARA doivent être vérifiés.'),
-          _action('Lancer Smart Scan (applications + stockage autorisé)', Icons.radar, _smartScan),
+          _action('Lancer Smart Scan (applications + stockage autorisé)', Icons.security, _smartScan),
           if (downloadStatus != null) ...[
             _detail('Périmètre stockage', downloadStatus!['scope']?.toString() ?? 'Aucun accès autorisé'),
             _detail('Dernier contrôle du stockage', downloadStatus!['lastCompletedAt'] is num && (downloadStatus!['lastCompletedAt'] as num) > 0
