@@ -323,12 +323,15 @@ class _ModulePageState extends State<ModulePage> {
   Map<String, dynamic>? notificationStatus;
   Map<String, dynamic>? downloadStatus;
   Map<String, dynamic>? storageStatus;
+  final TextEditingController blockedHostController = TextEditingController();
+  List<String> blockedHosts = [];
 
   @override
   void initState() {
     super.initState();
     if (widget.module.title == 'Quarantaine') _loadBackups();
     if (widget.module.title == 'Pare-feu') _loadFirewall();
+    if (widget.module.title == 'Web Shield') _loadBlockedHosts();
     if (widget.module.title == 'Antivirus local') { _loadInstalledAppScanStatus(); _loadDownloadStatus(); }
     if (widget.module.title == 'Notifications') _loadNotificationStatus();
     if (widget.module.title == 'Téléchargements') _loadDownloadStatus();
@@ -376,6 +379,34 @@ class _ModulePageState extends State<ModulePage> {
     } catch (error) {
       if (mounted) setState(() => message = error.toString());
     }
+  }
+
+  Future<void> _loadBlockedHosts() async {
+    try {
+      final result = await callNative('getBlockedHosts');
+      if (mounted) setState(() => blockedHosts = (result['hosts'] as List? ?? const []).map((e) => e.toString()).toList());
+    } catch (error) {
+      if (mounted) setState(() => message = error.toString());
+    }
+  }
+
+  Future<void> _addBlockedHost() => _run(() async {
+    final host = blockedHostController.text.trim();
+    if (host.isEmpty) throw Exception('Saisis un domaine, par exemple example.com.');
+    final result = await callNative('addBlockedHost', {'host': host});
+    blockedHostController.clear();
+    if (mounted) setState(() => blockedHosts = (result['hosts'] as List? ?? const []).map((e) => e.toString()).toList());
+  });
+
+  Future<void> _removeBlockedHost(String host) => _run(() async {
+    final result = await callNative('removeBlockedHost', {'host': host});
+    if (mounted) setState(() => blockedHosts = (result['hosts'] as List? ?? const []).map((e) => e.toString()).toList());
+  });
+
+  @override
+  void dispose() {
+    blockedHostController.dispose();
+    super.dispose();
   }
 
   Future<void> _scanInstalledApps() => _run(() async {
@@ -967,7 +998,40 @@ class _ModulePageState extends State<ModulePage> {
           })),
           ...((firewall?['limitations'] as List? ?? []).map((e) => _notice('• $e'))),
         ] else if (title == 'Web Shield') ...[
-          _notice('MODE 1 — SANS VPN : le navigateur intégré IKAR vérifie les destinations avec Safe Browsing Android, les règles de domaines bloqués définies par l’utilisateur et le blocage des pisteurs connus. Cette protection ne couvre que les pages et ressources chargées dans ce navigateur.'),
+          _notice('MODE 1 — SANS VPN : le navigateur intégré IKAR vérifie les destinations avec Safe Browsing Android, les règles de domaines bloqués ci-dessous et le blocage des pisteurs connus. Cette protection ne couvre que les pages et ressources chargées dans ce navigateur.'),
+          const SizedBox(height: 12),
+          const Text('DOMAINES À BLOQUER', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: blockedHostController,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _addBlockedHost(),
+            decoration: InputDecoration(
+              labelText: 'Nom de domaine',
+              hintText: 'example.com',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: 'Ajouter le domaine',
+                onPressed: busy ? null : _addBlockedHost,
+                icon: const Icon(Icons.add),
+              ),
+            ),
+          ),
+          if (blockedHosts.isEmpty)
+            _notice('Aucun domaine personnalisé. Les domaines ajoutés seront bloqués dans le navigateur IKAR et par le tunnel réseau lorsqu’une correspondance DNS non chiffrée est disponible.'),
+          ...blockedHosts.map((host) => Card(
+            color: panel,
+            child: ListTile(
+              dense: true,
+              title: Text(host),
+              subtitle: const Text('Bloqué dans le navigateur IKAR et le filtrage réseau compatible'),
+              trailing: IconButton(
+                tooltip: 'Retirer de la liste',
+                onPressed: busy ? null : () => _removeBlockedHost(host),
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ),
+          )),
           const SizedBox(height: 10),
           _action('Ouvrir la navigation protégée (sans VPN)', Icons.open_in_browser, () => _run(() async {
             await callNative('openSafeBrowser');
