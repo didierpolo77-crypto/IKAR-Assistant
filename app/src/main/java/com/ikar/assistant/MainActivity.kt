@@ -105,6 +105,7 @@ class MainActivity : FlutterActivity() {
                     "ikar_malwarebazaar_incremental_sync_now"
                 ).forEach { workManager.cancelUniqueWork(it) }
             }
+            startupStep("custom_host_rules_cache") { ThreatIntelStore.loadHostIndicators(applicationContext) }
             startupStep("native_yara") { NativeYaraEngine.initialize() }
             startupStep("installed_app_scan_schedule") {
                 val frequency = protectionSettings()["scanFrequency"] as String
