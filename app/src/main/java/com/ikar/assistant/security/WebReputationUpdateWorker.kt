@@ -73,9 +73,19 @@ class WebReputationUpdateWorker(
                 "https://api.github.com/repos/Phishing-Database/Phishing.Database/contents/phishing-domains-ACTIVE.txt?ref=master"
             ),
             Feed(
-                "LanikSJ Malware Domains",
+                "PhishDestroy Primary Active",
+                "PHISHING_SCAM",
+                "https://api.github.com/repos/phishdestroy/destroylist/contents/rootlist/formats/primary_active/hosts.txt?ref=main"
+            ),
+            Feed(
+                "Phishunt",
+                "PHISHING_SCAM",
+                "https://api.github.com/repos/0xDanielLopez/phishunt-feed/contents/feed.txt?ref=main"
+            ),
+            Feed(
+                "Spider Dragline",
                 "MALWARE_DISTRIBUTION",
-                "https://api.github.com/repos/LanikSJ/ubo-filters/contents/filters/malware-domains.txt?ref=main"
+                "https://api.github.com/repos/spider-rs/dragline/contents/dist/domains.txt?ref=main"
             )
         )
     }
@@ -232,12 +242,17 @@ class WebReputationUpdateWorker(
                 ) continue
 
                 val adblock = adblockRule.find(line)?.groupValues?.getOrNull(1)
-                val hostLine = line.split(Regex("\\s+"))
+                val tokens = line.split(Regex("\\s+"))
                 val candidate = when {
                     adblock != null -> adblock
-                    hostLine.size >= 2 && (hostLine[0] == "0.0.0.0" || hostLine[0] == "127.0.0.1" ||
-                        hostLine[0] == "::" || hostLine[0] == "::1") -> hostLine[1]
-                    hostLine.size == 1 -> hostLine[0].substringBefore('/')
+                    tokens.size >= 2 && (tokens[0] == "0.0.0.0" || tokens[0] == "127.0.0.1" ||
+                        tokens[0] == "::" || tokens[0] == "::1") -> tokens[1]
+                    tokens.size == 1 && (tokens[0].startsWith("0.0.0.0") ||
+                        tokens[0].startsWith("127.0.0.1") || tokens[0].startsWith("::1")) -> null
+                    tokens.size == 1 && (tokens[0].startsWith("http://", true) ||
+                        tokens[0].startsWith("https://", true)) ->
+                        runCatching { java.net.URI(tokens[0]).host }.getOrNull()
+                    tokens.size == 1 -> tokens[0].substringBefore('/')
                     else -> null
                 } ?: continue
 
@@ -245,5 +260,4 @@ class WebReputationUpdateWorker(
             }
         }
         return result
-    }
-}
+    }}
