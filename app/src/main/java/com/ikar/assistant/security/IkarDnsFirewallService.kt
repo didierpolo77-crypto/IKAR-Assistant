@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Executors
 
 /**
  * Unified, user-consented VPN service for the full Hev TUN -> authenticated
@@ -23,27 +24,42 @@ import java.util.concurrent.atomic.AtomicBoolean
 class IkarDnsFirewallService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
     private val running = AtomicBoolean(false)
+    private val starting = AtomicBoolean(false)
+    private val destroyed = AtomicBoolean(false)
+    private val startupExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "ikar-firewall-startup").apply { isDaemon = true }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (running.get()) return START_NOT_STICKY
+        if (running.get() || !starting.compareAndSet(false, true)) return START_NOT_STICKY
 
         try {
-            // Android 14 can reject foreground-service startup (for example when
-            // the service type/permission is unavailable). Keep this inside the
-            // same failure boundary as VPN/Hev initialization so it cannot escape
-            // onStartCommand as an uncaught service exception.
+            // Android requires the foreground notification promptly. Potentially
+            // slow VPN, SQLite snapshot, relay and native Hev initialization then
+            // run off the service main thread so opening the firewall cannot freeze IKAR.
             createChannel()
             startForeground(NOTIFICATION_ID, notification("Préparation du pare-feu réseau"))
-            startFullTunnel()
+            startupExecutor.execute {
+                try {
+                    if (!destroyed.get()) startFullTunnel()
+                } catch (error: Exception) {
+                    handleStartupFailure(error)
+                } catch (error: LinkageError) {
+                    // A missing/incompatible native Hev library disables only the firewall.
+                    handleStartupFailure(error)
+                } finally {
+                    starting.set(false)
+                }
+            }
         } catch (error: Exception) {
+            starting.set(false)
             handleStartupFailure(error)
         } catch (error: LinkageError) {
-            // A missing/incompatible native Hev library must disable only the
-            // firewall module, not terminate the host app process.
+            starting.set(false)
             handleStartupFailure(error)
         }
         return START_NOT_STICKY
@@ -61,6 +77,7 @@ class IkarDnsFirewallService : VpnService() {
 
     @Synchronized
     private fun startFullTunnel() {
+        check(!destroyed.get()) { "Le service pare-feu est en cours d’arrêt." }
         check(!running.get()) { "Le pare-feu IKAR est déjà actif." }
         check(!HevSocks5TunnelBridge.isRunning()) { "Le moteur Hev fonctionne déjà." }
         check(HevSocks5TunnelBridge.isAvailable()) { "La bibliothèque native Hev est indisponible." }
@@ -96,6 +113,10 @@ class IkarDnsFirewallService : VpnService() {
             )
             check(started && HevSocks5TunnelBridge.isRunning()) {
                 "Le moteur Hev n'a pas confirmé le démarrage du tunnel."
+            }
+            if (destroyed.get()) {
+                stopTunnelComponents()
+                return
             }
             running.set(true)
             updateRunningState(true, null)
@@ -154,6 +175,8 @@ class IkarDnsFirewallService : VpnService() {
     }
 
     override fun onDestroy() {
+        destroyed.set(true)
+        startupExecutor.shutdownNow()
         stopTunnelComponents()
         super.onDestroy()
     }
