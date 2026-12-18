@@ -16,10 +16,9 @@ import java.util.concurrent.Executors
  * loopback SOCKS5 transport. Do not run a second VpnService for DNS filtering:
  * Android permits one active VPN per user/profile.
  *
- * The loopback SOCKS5 relay passively observes plaintext DNS A/AAAA answers
- * (UDP/53 and TCP/53) into a bounded TTL cache. Original-flow callbacks correlate
- * destination IPs with explicit user-defined blocked-host rules.
- * DoH/DoT/DoQ payloads remain encrypted and cannot be domain-classified here.
+ * The loopback SOCKS5 relay sends UDP/53 and TCP/53 messages to AdGuard DnsLibs
+ * before upstream resolution. DoH/DoT/DoQ from other apps remains encrypted;
+ * Hev still records app-attributed flows and marks domains that cannot be verified.
  */
 class IkarDnsFirewallService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
@@ -82,8 +81,16 @@ class IkarDnsFirewallService : VpnService() {
         check(!HevSocks5TunnelBridge.isRunning()) { "Le moteur Hev fonctionne déjà." }
         check(HevSocks5TunnelBridge.isAvailable()) { "La bibliothèque native Hev est indisponible." }
 
+        // Initialize the real DNS filter before opening the global tunnel. A DNS
+        // engine failure aborts tunnel startup rather than claiming DNS protection.
+        FirewallTelemetryStore.initialize(applicationContext)
+        WebReputationStore.exportAdblockFilterFile(applicationContext)
+        IkarDnsProxyEngine.start(applicationContext)
+
         // The authenticated loopback relay must exist before the TUN is exposed.
-        val relayPort = HevSocks5TunnelBridge.startLocalSocks5Relay(this)
+        val relayPort = HevSocks5TunnelBridge.startLocalSocks5Relay(this) { query ->
+            IkarDnsProxyEngine.processDnsMessage(query)
+        }
         check(relayPort in 1..65535) { "Port du relais SOCKS5 invalide." }
 
         // Install the in-memory policy gate before Hev can process its first packet.
@@ -94,14 +101,25 @@ class IkarDnsFirewallService : VpnService() {
             IkarFirewallRuleStore.load(this)
         )
 
-        val descriptor = Builder()
+        val builder = Builder()
             .setSession("IKAR — pare-feu réseau")
             .setMtu(1500)
             .addAddress("198.18.0.1", 30)
             .addAddress("fc00::1", 126)
+            .addDnsServer("198.18.0.2")
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
-            .establish() ?: error("Android a refusé de créer l'interface VPN.")
+
+        // DnsLibs must reach its encrypted upstream outside this VPN to avoid a
+        // routing loop. Only IKAR's own process is excluded; all other apps stay
+        // inside the global IPv4/IPv6 tunnel and retain UID-based flow attribution.
+        try {
+            builder.addDisallowedApplication(packageName)
+        } catch (error: android.content.pm.PackageManager.NameNotFoundException) {
+            error("Impossible d'exclure le paquet IKAR du tunnel DNS : ${error.message}")
+        }
+        val descriptor = builder.establish()
+            ?: error("Android a refusé de créer l'interface VPN.")
 
         tunnel = descriptor
         try {
@@ -120,7 +138,7 @@ class IkarDnsFirewallService : VpnService() {
             }
             running.set(true)
             updateRunningState(true, null)
-            updateNotification("Pare-feu réseau actif — moteur Hev et relais SOCKS5")
+            updateNotification("Pare-feu actif — Hev + AdGuard DNS chiffré")
         } catch (error: Exception) {
             stopTunnelComponents()
             throw error
@@ -136,13 +154,14 @@ class IkarDnsFirewallService : VpnService() {
         tunnel = null
         runCatching { HevSocks5TunnelBridge.stopLocalSocks5Relay() }
         runCatching { HevNativeFlowCallback.clearPolicyGate() }
+        runCatching { IkarDnsProxyEngine.stop() }
         runCatching { updateRunningState(false, null) }
     }
 
     private fun updateRunningState(active: Boolean, error: String?) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putBoolean(KEY_RUNNING, active)
-            .putBoolean(KEY_DNS_RUNNING, false)
+            .putBoolean(KEY_DNS_RUNNING, active && IkarDnsProxyEngine.isRunning())
             .putString(KEY_MODE, if (active) "VPN complet IPv4/IPv6 via Hev" else "Arrêté")
             .putString(KEY_LAST_ERROR, error)
             .apply()
