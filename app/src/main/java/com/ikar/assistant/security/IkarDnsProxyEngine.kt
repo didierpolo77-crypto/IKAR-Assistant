@@ -130,7 +130,7 @@ object IkarDnsProxyEngine {
             setBlockedResponseTtlSecs(600)
             setAdblockRulesBlockingMode(DnsProxySettings.BlockingMode.NXDOMAIN)
             setHostsRulesBlockingMode(DnsProxySettings.BlockingMode.NXDOMAIN)
-            setEnableDNSSECOK(true)
+            enableDNSSECOK(true)
             setEnableFallbackOnUpstreamsFailure(true)
             setEnableServfailOnUpstreamsFailure(true)
             setEnableParallelUpstreamQueries(false)
