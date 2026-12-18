@@ -902,6 +902,8 @@ class _ModulePageState extends State<ModulePage> {
               _firewallTableRow('DNS bloqués', '${firewall?['blockedCount'] ?? 0}'),
               _firewallTableRow('DNS autorisés', '${firewall?['allowedCount'] ?? 0}'),
               _firewallTableRow('Erreurs DNS', '${firewall?['errorCount'] ?? 0}'),
+              _firewallTableRow('Requêtes DNS analysées', '${firewallDashboard?['dnsEvaluatedQueryCount'] ?? 0}'),
+              _firewallTableRow('Requêtes DNS bloquées (historique)', '${firewallDashboard?['dnsBlockedQueryCount'] ?? 0}'),
             ],
           ),
           const SizedBox(height: 14),
@@ -1008,11 +1010,26 @@ class _ModulePageState extends State<ModulePage> {
               dense: true,
               leading: Icon(allowed ? Icons.check_circle_outline : Icons.block, color: allowed ? green : Colors.redAccent),
               title: Text('${item['app']} · ${item['decision']}'),
-              subtitle: Text('${item['protocol']} ${item['destinationAddress']}:${item['destinationPort']} · ${(item['destinationHost'] as String? ?? '').isNotEmpty ? item['destinationHost'] : 'Domaine inconnu'}\n${(item['encryptedDns'] as String? ?? '').isNotEmpty ? item['encryptedDns'] : ''}\n${item['reason']}\n${time.toString()}'),
+              subtitle: Text('${item['protocol']} ${item['destinationAddress']}:${item['destinationPort']} · ${(item['destinationHost'] as String? ?? '').isNotEmpty ? item['destinationHost'] : 'Domaine inconnu'}\n${(item['encryptedDns'] as String? ?? '').isNotEmpty ? item['encryptedDns'] : ''}\n${(item['domainVisibility'] as String? ?? '').isNotEmpty ? item['domainVisibility'] : ''}\nMotif : ${item['reason']}\n${time.toString()}'),
               isThreeLine: true,
             ));
           })),
           ...((firewall?['limitations'] as List? ?? []).map((e) => _notice('• $e'))),
+           const SizedBox(height: 14),
+           const Text('HISTORIQUE DES REQUÊTES DNS', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+           _notice('Les décisions DNS affichent le domaine, la règle et le motif. DnsLibs ne fournit pas l’UID Android de chaque requête ; l’attribution par application reste consultable dans l’historique des flux Hev.'),
+           ...((firewallDashboard?['dnsHistory'] as List? ?? const []).take(30).map((raw) {
+             final item = Map<String, dynamic>.from(raw as Map);
+             final blocked = item['blocked'] == true;
+             final timestamp = (item['timestamp'] as num?)?.toInt() ?? 0;
+             final time = timestamp > 0 ? DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal() : null;
+             return Card(color: panel, child: ListTile(
+               dense: true,
+               leading: Icon(blocked ? Icons.block : Icons.dns, color: blocked ? Colors.redAccent : green),
+               title: Text("${item['domain']?.toString().isNotEmpty == true ? item['domain'] : 'Nom non disponible'} · ${item['decision'] ?? ''}"),
+               subtitle: Text("${item['queryType'] ?? 'DNS'} · ${item['reason'] ?? ''}\\nCache : ${item['cacheHit'] == true ? 'oui' : 'non'} · DNSSEC : ${item['dnssec'] == true ? 'oui' : 'non'} · ${item['elapsedMillis'] ?? 0} ms\\n${time?.toString() ?? 'Heure inconnue'}"),
+             ));
+           })),
         ] else if (title == 'Web Shield') ...[
           _notice('MODE 1 — SANS VPN : le navigateur intégré IKAR vérifie les destinations avec Safe Browsing Android, les règles de domaines bloqués ci-dessous et le blocage des pisteurs connus. Cette protection ne couvre que les pages et ressources chargées dans ce navigateur.'),
           const SizedBox(height: 12),
