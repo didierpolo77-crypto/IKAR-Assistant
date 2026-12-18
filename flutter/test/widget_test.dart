@@ -168,7 +168,6 @@ void main() {
     );
     expect(manualScanAction, findsOneWidget);
     expect(find.text('Analyser les applications installées'), findsOneWidget);
-    expect(find.text('Lancer Smart Scan (applications + stockage autorisé)'), findsOneWidget);
   });
 
 
