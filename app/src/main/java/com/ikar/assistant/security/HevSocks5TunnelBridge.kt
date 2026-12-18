@@ -26,7 +26,7 @@ object HevSocks5TunnelBridge {
      * protected from the VPN to prevent routing loops.
      */
     @Synchronized
-    fun startLocalSocks5Relay(service: VpnService): Int {
+    fun startLocalSocks5Relay(service: VpnService, onDnsQuery: ((ByteArray) -> ByteArray?)? = null): Int {
         localRelayPort?.let { return it }
         val user = "ikar"
         val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -36,7 +36,8 @@ object HevSocks5TunnelBridge {
             protectDatagram = { socket -> service.protect(socket) },
             username = user,
             password = secret,
-            onDnsResponse = { response -> IkarDnsHostnameCache.recordDnsResponse(response) }
+            onDnsResponse = { response -> IkarDnsHostnameCache.recordDnsResponse(response) },
+            onDnsQuery = onDnsQuery
         )
         return try {
             val port = relay.start()
