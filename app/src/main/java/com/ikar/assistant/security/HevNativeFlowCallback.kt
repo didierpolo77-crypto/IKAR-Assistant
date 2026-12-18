@@ -115,6 +115,17 @@ object HevNativeFlowCallback {
                 rules = rulesSnapshot.get(),
                 knownThreat = maliciousHost
             )
+            val encryptedDns = EncryptedDnsClassifier.classify(
+                flow.protocol,
+                flow.destinationPort,
+                destinationHost
+            )
+            val domainVisibility = EncryptedDnsClassifier.domainVisibility(
+                flow.protocol,
+                flow.destinationPort,
+                destinationHost,
+                encryptedDns
+            )
             FirewallTelemetryStore.record(
                 protocol = flow.protocol,
                 sourceAddress = flow.sourceAddress,
@@ -128,11 +139,8 @@ object HevNativeFlowCallback {
                 reason = evaluation.decision.reason,
                 destinationHost = destinationHost,
                 policyAction = evaluation.decision.action.name,
-                encryptedDns = EncryptedDnsClassifier.classify(
-                    flow.protocol,
-                    flow.destinationPort,
-                    destinationHost
-                )
+                encryptedDns = encryptedDns,
+                domainVisibility = domainVisibility
             )
             evaluation.decision.action != IkarNetworkPolicyEngine.Action.BLOCK
         }
