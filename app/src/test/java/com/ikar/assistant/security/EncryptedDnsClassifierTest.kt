@@ -23,4 +23,24 @@ class EncryptedDnsClassifierTest {
         assertNull(EncryptedDnsClassifier.classify(17, 5353, "dns.google"))
         assertNull(EncryptedDnsClassifier.classify(1, 853, null))
     }
+    @Test fun marksUnknownHttpsAndQuicDomainsAsUnverifiable() {
+        assertEquals(
+            "HTTPS/QUIC chiffré : aucun nom de domaine fiable n'est disponible. DoH n'est pas confirmé.",
+            EncryptedDnsClassifier.domainVisibility(6, 443, null, null)
+        )
+        assertEquals(
+            "Résolveur DoH probable détecté ; les domaines demandés dans ce canal restent invisibles.",
+            EncryptedDnsClassifier.domainVisibility(6, 443, "dns.google", "DoH probable (endpoint connu sur 443)")
+        )
+    }
+
+    @Test fun neverLabelsOrdinaryHttpsAsConfirmedDoh() {
+        assertNull(EncryptedDnsClassifier.classify(6, 443, "www.example.com"))
+        assertEquals(
+            "HTTPS/QUIC chiffré : aucun nom de domaine fiable n'est disponible. DoH n'est pas confirmé.",
+            EncryptedDnsClassifier.domainVisibility(17, 443, null, null)
+        )
+    }
+
 }
+
