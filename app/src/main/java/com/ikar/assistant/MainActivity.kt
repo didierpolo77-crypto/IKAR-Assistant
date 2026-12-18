@@ -68,7 +68,7 @@ class MainActivity : FlutterActivity() {
     private val restoreFolderRequestCode = 7404
     private val firewallConsentRequestCode = 7405
     private val notificationPermissionRequestCode = 7406
-    private val io = Executors.newSingleThreadExecutor()
+    private val io = Executors.newFixedThreadPool(3)
     private val startupIo = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingActionResult: MethodChannel.Result? = null
@@ -240,6 +240,26 @@ class MainActivity : FlutterActivity() {
         InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
     }
 
+    /**
+     * Read-only diagnostics and filesystem/package queries must not execute on
+     * Android's main thread. A Flutter timeout cannot fire while that thread is blocked.
+     */
+    private fun respondOnIo(
+        result: MethodChannel.Result,
+        errorCode: String,
+        action: () -> Any
+    ) {
+        io.execute {
+            val outcome = runCatching(action)
+            mainHandler.post {
+                outcome.onSuccess { respond(result, it) }
+                    .onFailure { error ->
+                        fail(result, errorCode, error.localizedMessage ?: "Lecture Android impossible.")
+                    }
+            }
+        }
+    }
+
     private fun handleNativeMethod(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
@@ -335,12 +355,14 @@ class MainActivity : FlutterActivity() {
                     DeviceTelemetryScheduler.syncNow(this)
                     respond(result, mapOf("queued" to true, "intervalMinutes" to 15))
                 }
-                "getPublicIntelStatus" -> respond(result, mapOf(
-                    "hashCount" to PublicIntelStore.hashCount(this),
-                    "cveCount" to PublicIntelStore.cveCount(this),
-                    "generatedAt" to PublicIntelStore.generatedAt(this),
-                    "status" to PublicIntelStore.status(this)
-                ))
+                "getPublicIntelStatus" -> respondOnIo(result, "PUBLIC_INTEL_STATUS_FAILED") {
+                    mapOf(
+                        "hashCount" to PublicIntelStore.hashCount(this),
+                        "cveCount" to PublicIntelStore.cveCount(this),
+                        "generatedAt" to PublicIntelStore.generatedAt(this),
+                        "status" to PublicIntelStore.status(this)
+                    )
+                }
                 "syncPublicIntelNow" -> {
                     PublicIntelScheduler.updateNow(this)
                     respond(result, mapOf("queued" to true, "status" to PublicIntelStore.status(this)))
@@ -423,8 +445,8 @@ class MainActivity : FlutterActivity() {
                         }.getOrDefault(emptyList<Map<String, Any>>())
                     ))
                 }
-                "getSecurityCapabilities" -> respond(result, securityCapabilities())
-                "getYaraDatabaseStatus" -> respond(result, YaraForgeRulesStatus.diagnostic(this))
+                "getSecurityCapabilities" -> respondOnIo(result, "SECURITY_CAPABILITIES_FAILED") { securityCapabilities() }
+                "getYaraDatabaseStatus" -> respondOnIo(result, "YARA_STATUS_FAILED") { YaraForgeRulesStatus.diagnostic(this) }
                 "getThreatIntelStatus" -> respond(result, mapOf(
                     "status" to "Sources Abuse.ch retirées du périmètre actif.",
                     "activeSources" to listOf("YARA Forge Full", "Aprensec", "TweetFeed", "CISA KEV")
@@ -443,14 +465,14 @@ class MainActivity : FlutterActivity() {
                     YaraForgeRulesScheduler.updateNow(this)
                     respond(result, mapOf("scheduled" to true, "message" to "Mise à jour YARA Forge Full mise en file d'attente."))
                 }
-                "getFirewallStatus" -> respond(result, firewallStatus())
+                "getFirewallStatus" -> respondOnIo(result, "FIREWALL_STATUS_FAILED") { firewallStatus() }
                 "scanInstalledAppsNow" -> {
                     InstalledAppScanScheduler.scanAllNow(this)
                     respond(result, mapOf("scheduled" to true, "message" to "Analyse des applications installées mise en file d'attente."))
                 }
-                "getInstalledAppScanStatus" -> respond(result, installedAppScanStatus())
-                "getFirewallRules" -> respond(result, mapOf("rules" to firewallRulesPayload()))
-                "getFirewallApps" -> respond(result, mapOf("apps" to firewallAppsPayload()))
+                "getInstalledAppScanStatus" -> respondOnIo(result, "ANTIVIRUS_STATUS_FAILED") { installedAppScanStatus() }
+                "getFirewallRules" -> respondOnIo(result, "FIREWALL_RULES_FAILED") { mapOf("rules" to firewallRulesPayload()) }
+                "getFirewallApps" -> respondOnIo(result, "FIREWALL_APPS_FAILED") { mapOf("apps" to firewallAppsPayload()) }
                 "saveFirewallRule" -> {
                     val payload = call.argument<Map<String, Any?>>("rule")
                     if (payload == null) {
@@ -492,8 +514,8 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
-                "getDownloadMonitoringStatus" -> respond(result, downloadMonitoringStatus())
-                "getStorageAccessStatus" -> respond(result, storageAccessStatus())
+                "getDownloadMonitoringStatus" -> respondOnIo(result, "DOWNLOAD_STATUS_FAILED") { downloadMonitoringStatus() }
+                "getStorageAccessStatus" -> respondOnIo(result, "STORAGE_STATUS_FAILED") { storageAccessStatus() }
                 "diagnoseStorageAccess" -> io.execute {
                     val report = diagnoseStorageAccess()
                     mainHandler.post { respond(result, report) }
@@ -526,7 +548,7 @@ class MainActivity : FlutterActivity() {
                         }, backupFileRequestCode)
                     }
                 }
-                "listQuarantine" -> respond(result, mapOf("items" to listQuarantine()))
+                "listQuarantine" -> respondOnIo(result, "QUARANTINE_LIST_FAILED") { mapOf("items" to listQuarantine()) }
                 "deleteQuarantineBackup" -> {
                     val id = call.argument<String>("id")
                     if (id.isNullOrBlank()) {
@@ -566,7 +588,7 @@ class MainActivity : FlutterActivity() {
                     respond(result, mapOf("opened" to true))
                 }
                 "getNotificationAccessStatus" -> respond(result, mapOf("enabled" to isNotificationListenerEnabled()))
-                "getNotificationMonitorStatus" -> respond(result, notificationMonitorStatus())
+                "getNotificationMonitorStatus" -> respondOnIo(result, "NOTIFICATION_STATUS_FAILED") { notificationMonitorStatus() }
                 "setNotificationReadAloud" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     getSharedPreferences("ikar_notification_privacy", MODE_PRIVATE).edit()
@@ -583,7 +605,7 @@ class MainActivity : FlutterActivity() {
                         .apply()
                     respond(result, notificationMonitorStatus())
                 }
-                "getRuntimeAccessStatus" -> respond(result, runtimeAccessStatus())
+                "getRuntimeAccessStatus" -> respondOnIo(result, "RUNTIME_STATUS_FAILED") { runtimeAccessStatus() }
                 "openBatteryOptimizationSettings" -> {
                     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     respond(result, mapOf("opened" to true))
@@ -615,6 +637,9 @@ class MainActivity : FlutterActivity() {
         } catch (error: Exception) {
             fail(result, error.javaClass.simpleName.ifBlank { "NATIVE_ERROR" },
                 error.localizedMessage ?: "Erreur Android inconnue")
+        } catch (error: LinkageError) {
+            Log.e("IKAR_NATIVE", "Native module linkage failure: ${call.method}", error)
+            fail(result, "NATIVE_MODULE_UNAVAILABLE", "Le module Android demandé est indisponible : ${call.method}. Les autres protections restent accessibles.")
         }
     }
 
