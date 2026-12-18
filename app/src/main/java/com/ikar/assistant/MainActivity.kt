@@ -466,6 +466,23 @@ class MainActivity : FlutterActivity() {
                     YaraForgeRulesScheduler.updateNow(this)
                     respond(result, mapOf("scheduled" to true, "message" to "Mise à jour YARA Forge Full mise en file d'attente."))
                 }
+                "getBlockedHosts" -> respondOnIo(result, "BLOCKED_HOSTS_FAILED") {
+                    mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this))
+                }
+                "addBlockedHost" -> respondOnIo(result, "BLOCKED_HOST_ADD_FAILED") {
+                    val host = call.argument<String>("host")?.trim().orEmpty()
+                    require(host.isNotBlank()) { "Saisis un nom de domaine, par exemple example.com." }
+                    check(ThreatIntelStore.addCustomBlockedHost(this, host)) {
+                        "Nom de domaine invalide ou impossible à enregistrer."
+                    }
+                    mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this), "added" to host)
+                }
+                "removeBlockedHost" -> respondOnIo(result, "BLOCKED_HOST_REMOVE_FAILED") {
+                    val host = call.argument<String>("host")?.trim().orEmpty()
+                    require(host.isNotBlank()) { "Nom de domaine manquant." }
+                    ThreatIntelStore.removeCustomBlockedHost(this, host)
+                    mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this))
+                }
                 "getFirewallStatus" -> respondOnIo(result, "FIREWALL_STATUS_FAILED") { firewallStatus() }
                 "smartScanNow" -> respondOnIo(result, "SMART_SCAN_SCHEDULE_FAILED") {
                     val storage = downloadMonitoringStatus()
