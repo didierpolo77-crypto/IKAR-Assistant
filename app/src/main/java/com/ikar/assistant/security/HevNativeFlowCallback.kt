@@ -147,6 +147,13 @@ object HevNativeFlowCallback {
     }
 
     /** Clear policy callback when the global tunnel is stopped. */
+    /** Refresh the in-memory packet-path domain snapshot after a user edits the blocklist. */
+    fun refreshBlockedHostIndicators(context: Context) {
+        val indicators = ThreatIntelStore.loadHostIndicators(context.applicationContext)
+            .distinctBy { it.host to it.root }
+        hostIndicators.set(indicators)
+    }
+
     fun clearPolicyGate() {
         evaluator = null
         rulesSnapshot.set(emptyList())
