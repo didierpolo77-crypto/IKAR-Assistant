@@ -15,6 +15,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -60,6 +61,7 @@ class WebReputationUpdateWorker(
         val source: String,
         val category: String,
         val apiUrl: String,
+        val validityDays: Int = 3,
     )
 
     companion object {
@@ -84,8 +86,9 @@ class WebReputationUpdateWorker(
             ),
             Feed(
                 "Spider Dragline",
-                "MALWARE_DISTRIBUTION",
-                "https://api.github.com/repos/spider-rs/dragline/contents/dist/domains.txt?ref=main"
+                "DECEPTIVE_DOWNLOAD_SCAM",
+                "https://api.github.com/repos/spider-rs/dragline/contents/dist/domains.txt?ref=main",
+                validityDays = 7
             )
         )
     }
@@ -123,7 +126,7 @@ class WebReputationUpdateWorker(
                         category = feed.category,
                         rawDomains = domains,
                         digest = actualSha,
-                        validityDays = 14
+                        validityDays = feed.validityDays
                     )
                     successCount++
                     WebReputationStore.setUpdateStatus(
