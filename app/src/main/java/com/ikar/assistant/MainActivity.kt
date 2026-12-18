@@ -1550,10 +1550,12 @@ class MainActivity : FlutterActivity() {
             "blockedCount" to stats.getLong("blocked_count", 0L), "allowedCount" to stats.getLong("allowed_count", 0L),
             "errorCount" to stats.getLong("error_count", 0L),
             "limitations" to listOf(
-                "Les domaines sont affichés uniquement lorsqu'une réponse DNS non chiffrée UDP/53 ou TCP/53 a pu être corrélée à l'adresse IP; les IP partagées restent volontairement sans domaine.",
-                "DoT/DoQ sont signalés comme probables sur le port 853; DoH n'est signalé que si un nom d'hôte connu de résolveur a été corrélé sur le port 443. Le trafic HTTPS/443 ordinaire ne peut pas être distingué de DoH sans inspection TLS.",
-                "Les résolutions DoH/DoT ne sont pas déchiffrées ni filtrées par nom de domaine; DNS-over-HTTPS/HTTP3 peut rester indiscernable.",
-                "Le tunnel ne déchiffre pas le contenu HTTPS. Une inspection TLS facultative nécessitera un consentement explicite et ne sera pas compatible avec toutes les applications.",
+                "Les requêtes DNS classiques UDP/53 et TCP/53 traversant le tunnel sont analysées par AdGuard DnsLibs avant résolution, avec cache et résolveurs DoH sécurisés.",
+                "Les domaines sont corrélés aux IP à partir des réponses DNS observées ; les IP partagées ou les connexions déjà établies peuvent rester sans nom fiable.",
+                "DoT/DoQ sont signalés comme probables sur le port 853. DoH n'est confirmé comme probable que pour les points d'accès connus ; les domaines demandés dans ces canaux restent invisibles.",
+                "Le trafic HTTPS/QUIC sur 443 sans nom corrélé est explicitement marqué comme domaine non vérifiable ; il n'est pas déclaré malveillant ni automatiquement identifié comme DoH.",
+                "Le moteur DNS fournit les verdicts par domaine, mais son rappel ne fournit pas l'UID Android. L'historique des flux Hev conserve l'attribution par application, les règles appliquées et les raisons des décisions.",
+                "IKAR ne déchiffre pas le contenu HTTPS et n'installe aucun certificat d'interception TLS. Le contenu et les URL complètes des pages HTTPS ne sont pas inspectés.",
                 "Les statistiques de volume restent agrégées par UID Android, pas par connexion distante."
             ))
     }
