@@ -20,6 +20,7 @@ import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import java.util.concurrent.Executors
 import android.webkit.WebViewClient
 import android.net.http.SslError
 import android.widget.Button
@@ -40,6 +41,10 @@ class IkarSafeBrowserActivity : Activity() {
     private lateinit var status: TextView
     private val mainHandler = Handler(Looper.getMainLooper())
     private var safeBrowsingReady: Boolean? = null
+    @Volatile private var hostRulesReady = false
+    private val hostRulesExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "ikar-webshield-rules").apply { isDaemon = true }
+    }
     private var pendingInitialUrl: String? = null
     private var initialNavigationStarted = false
     private var currentNavigationSafeBrowsing = false
@@ -278,6 +283,19 @@ class IkarSafeBrowserActivity : Activity() {
         privacyButton.text = if (privacyModeEnabled) "Confidentialité : activée" else "Confidentialité : standard"
         status.text = "Confidentialité active : cookies tiers bloqués, pisteurs connus filtrés, géolocalisation refusée. Ton adresse IP reste visible aux sites."
 
+        // External ACTION_VIEW launches can start this Activity without MainActivity's
+        // startup cache warm-up. Load the blocklist off the UI thread before any URL
+        // reaches loadAddress(), which must remain a fast in-memory check.
+        hostRulesExecutor.execute {
+            runCatching { ThreatIntelStore.loadHostIndicators(applicationContext) }
+            mainHandler.post {
+                if (!isFinishing && !isDestroyed) {
+                    hostRulesReady = true
+                    startInitialNavigation()
+                }
+            }
+        }
+
         val incoming = intent?.data
         val sharedText = intent?.getStringExtra(IntentCompat.EXTRA_TEXT)
         val initial = incoming?.toString()
@@ -478,7 +496,8 @@ class IkarSafeBrowserActivity : Activity() {
     }
 
     private fun startInitialNavigation() {
-        if (initialNavigationStarted || isFinishing || isDestroyed) return
+        if (initialNavigationStarted || isFinishing || isDestroyed || !hostRulesReady) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && safeBrowsingReady == null) return
         initialNavigationStarted = true
         val initial = pendingInitialUrl
         pendingInitialUrl = null
@@ -486,6 +505,11 @@ class IkarSafeBrowserActivity : Activity() {
     }
 
     private fun loadAddress(raw: String) {
+        if (!hostRulesReady) {
+            pendingInitialUrl = raw
+            status.text = "Chargement des règles locales Web Shield · navigation en attente."
+            return
+        }
         val value = raw.trim()
         val normalized = if (value.startsWith("http://", true) || value.startsWith("https://", true)) {
             value
@@ -540,6 +564,7 @@ class IkarSafeBrowserActivity : Activity() {
     }
 
     override fun onDestroy() {
+        hostRulesExecutor.shutdownNow()
         mainHandler.removeCallbacks(safeBrowsingTimeout)
         if (::browser.isInitialized) {
             browser.stopLoading()
