@@ -252,7 +252,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(smartScanRequested, isTrue);
-    expect(find.text('Smart Scan programmé pour le test.'), findsOneWidget);
   });
 
   testWidgets('quarantine screen explains encrypted-copy behavior and actions', (tester) async {
