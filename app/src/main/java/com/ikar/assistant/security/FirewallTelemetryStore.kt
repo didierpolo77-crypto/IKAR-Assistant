@@ -90,8 +90,40 @@ object FirewallTelemetryStore {
         writer.execute { persistSnapshot() }
     }
 
+    /**
+     * DNS verdict history is separate from UID flow history because the DNS proxy
+     * callback supplies the domain and verdict but no originating Android UID.
+     */
+    fun recordDnsEvent(
+        domain: String, queryType: String, status: String, blocked: Boolean,
+        reason: String, rules: List<String>, cacheHit: Boolean, dnssec: Boolean,
+        elapsedMillis: Int, upstreamId: Int?, timestamp: Long
+    ) {
+        if (!initialized) return
+        val event = JSONObject()
+            .put("timestamp", timestamp.takeIf { it > 0L } ?: System.currentTimeMillis())
+            .put("domain", domain)
+            .put("queryType", queryType)
+            .put("status", status)
+            .put("blocked", blocked)
+            .put("decision", if (blocked) "BLOQUÉ" else "RÉSOLU / AUTORISÉ")
+            .put("reason", reason.ifBlank { if (blocked) "Bloqué par le filtre DNS" else "Résolution DNS effectuée" })
+            .put("rules", JSONArray(rules))
+            .put("cacheHit", cacheHit)
+            .put("dnssec", dnssec)
+            .put("elapsedMillis", elapsedMillis)
+            .put("upstreamId", upstreamId ?: JSONObject.NULL)
+            .put("app", "Application non exposée par le rappel DNS")
+            .put("attributionNote", "Le rappel DNS ne fournit pas l'UID Android. Voir l'historique des flux Hev pour l'attribution par application.")
+        synchronized(lock) {
+            dnsEvents.addFirst(event)
+            while (dnsEvents.size > MAX_DNS_EVENTS) dnsEvents.removeLast()
+        }
+        writer.execute { persistSnapshot() }
+    }
     fun snapshot(): Map<String, Any> {
         val copy = synchronized(lock) { events.map { JSONObject(it.toString()) } }
+        val copyDns = synchronized(lock) { dnsEvents.map { JSONObject(it.toString()) } }
         val now = System.currentTimeMillis()
         val recent = copy.filter { now - it.optLong("timestamp") <= RECENT_WINDOW_MS }
         val apps = linkedMapOf<String, Map<String, Any>>()
@@ -133,6 +165,27 @@ object FirewallTelemetryStore {
             "loggedOnlyFlowCount" to copy.count { it.optString("policyAction") == "LOG_ONLY" },
             "blockedFlowCount" to blocked.size,
             "blockedReasons" to blocked.map { it.optString("reason") }.filter { it.isNotBlank() }.distinct().take(10),
+            "dnsHistory" to copyDns.map { event ->
+                mapOf(
+                    "timestamp" to event.optLong("timestamp"),
+                    "domain" to event.optString("domain"),
+                    "queryType" to event.optString("queryType"),
+                    "status" to event.optString("status"),
+                    "blocked" to event.optBoolean("blocked"),
+                    "decision" to event.optString("decision"),
+                    "reason" to event.optString("reason"),
+                    "rules" to event.optJSONArray("rules").toStringList(),
+                    "cacheHit" to event.optBoolean("cacheHit"),
+                    "dnssec" to event.optBoolean("dnssec"),
+                    "elapsedMillis" to event.optInt("elapsedMillis"),
+                    "upstreamId" to if (event.isNull("upstreamId")) -1 else event.optInt("upstreamId"),
+                    "app" to event.optString("app"),
+                    "attributionNote" to event.optString("attributionNote")
+                )
+            },
+            "dnsEvaluatedQueryCount" to copyDns.size,
+            "dnsBlockedQueryCount" to copyDns.count { it.optBoolean("blocked") },
+            "dnsAllowedQueryCount" to copyDns.count { !it.optBoolean("blocked") },
             "history" to copy.map { event ->
                 mapOf(
                     "timestamp" to event.optLong("timestamp"), "protocol" to event.optString("protocol"),
@@ -142,6 +195,7 @@ object FirewallTelemetryStore {
                     "destinationAddress" to event.optString("destinationAddress"), "destinationPort" to event.optInt("destinationPort"),
                     "destinationHost" to if (event.isNull("destinationHost")) "" else event.optString("destinationHost"),
                     "encryptedDns" to if (event.isNull("encryptedDns")) "" else event.optString("encryptedDns"),
+                    "domainVisibility" to if (event.isNull("domainVisibility")) "" else event.optString("domainVisibility"),
                     "allowed" to event.optBoolean("allowed"),
                     "policyAction" to event.optString("policyAction", if (event.optBoolean("allowed")) "ALLOW" else "BLOCK"),
                     "decision" to event.optString("decision"),
@@ -152,10 +206,15 @@ object FirewallTelemetryStore {
     }
 
     private fun persistSnapshot() {
-        val payload = synchronized(lock) {
-            JSONArray().apply { events.forEach { put(JSONObject(it.toString())) } }.toString()
+        val payloads = synchronized(lock) {
+            val flowPayload = JSONArray().apply { events.forEach { put(JSONObject(it.toString())) } }.toString()
+            val dnsPayload = JSONArray().apply { dnsEvents.forEach { put(JSONObject(it.toString())) } }.toString()
+            flowPayload to dnsPayload
         }
-        preferences?.edit()?.putString(KEY_EVENTS, payload)?.apply()
+        preferences?.edit()
+            ?.putString(KEY_EVENTS, payloads.first)
+            ?.putString(KEY_DNS_EVENTS, payloads.second)
+            ?.apply()
     }
 
     private fun JSONArray?.toStringList(): List<String> {
