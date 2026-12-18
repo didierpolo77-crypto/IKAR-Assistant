@@ -480,6 +480,7 @@ class MainActivity : FlutterActivity() {
                         "Nom de domaine invalide ou impossible à enregistrer."
                     }
                     HevNativeFlowCallback.refreshBlockedHostIndicators(this)
+                    IkarDnsProxyEngine.reloadFilters(this)
                     mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this), "added" to host)
                 }
                 "removeBlockedHost" -> respondOnIo(result, "BLOCKED_HOST_REMOVE_FAILED") {
@@ -487,6 +488,7 @@ class MainActivity : FlutterActivity() {
                     require(host.isNotBlank()) { "Nom de domaine manquant." }
                     ThreatIntelStore.removeCustomBlockedHost(this, host)
                     HevNativeFlowCallback.refreshBlockedHostIndicators(this)
+                    IkarDnsProxyEngine.reloadFilters(this)
                     mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this))
                 }
                 "getFirewallStatus" -> respondOnIo(result, "FIREWALL_STATUS_FAILED") { firewallStatus() }
