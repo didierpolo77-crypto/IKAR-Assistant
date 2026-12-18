@@ -162,7 +162,7 @@ class IkarDnsFirewallService : VpnService() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putBoolean(KEY_RUNNING, active)
             .putBoolean(KEY_DNS_RUNNING, active && IkarDnsProxyEngine.isRunning())
-            .putString(KEY_MODE, if (active) "VPN complet IPv4/IPv6 via Hev" else "Arrêté")
+            .putString(KEY_MODE, if (active) "VPN global IPv4/IPv6 — Hev + AdGuard DnsLibs DoH" else "Arrêté")
             .putString(KEY_LAST_ERROR, error)
             .apply()
     }
