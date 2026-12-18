@@ -7,6 +7,8 @@ plugins {
 
 // Keep Android dependencies available while allowing Flutter's plugin repository.
 repositories {
+    // AdGuard DnsLibs v2.11.2 is built from its pinned source tag in CI and published locally.
+    mavenLocal()
     google()
     // Fallback mirror for Maven Central artifacts when the primary endpoint is rate-limited.
     maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
@@ -122,6 +124,7 @@ flutter {
 dependencies {
     // Downloaded and SHA-256 verified by scripts/fetch-hev-socks5-tunnel.sh in CI.
     implementation(files("libs/hev-socks5-tunnel.aar"))
+    implementation("com.adguard.corelibs:dns-libs:2.11.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.room:room-runtime:2.8.5")
