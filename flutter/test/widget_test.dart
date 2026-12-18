@@ -207,6 +207,49 @@ void main() {
     expect(find.text('Analyse mise en file d’attente.'), findsOneWidget);
   });
 
+  testWidgets('Smart Scan schedules installed apps and authorized shared storage', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    var smartScanRequested = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getInstalledAppScanStatus':
+          return {'ok': true, 'data': <String, dynamic>{'lastScanAt': 0}};
+        case 'getDownloadMonitoringStatus':
+          return {'ok': true, 'data': <String, dynamic>{
+            'enabled': true, 'scope': 'Stockage partagé autorisé',
+            'lastCompletedAt': 0, 'lastScannedCount': 0,
+            'lastFlaggedCount': 0, 'lastUnscannedCount': 0,
+          }};
+        case 'smartScanNow':
+          smartScanRequested = true;
+          return {'ok': true, 'data': {
+            'scheduled': true,
+            'sharedStorageScheduled': true,
+            'message': 'Smart Scan programmé pour le test.',
+          }};
+        default:
+          return {'ok': true, 'data': <String, dynamic>{}};
+      }
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const IkarApp());
+    final card = find.text('Antivirus local');
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    final action = find.text('Lancer Smart Scan (applications + stockage autorisé)');
+    await tester.scrollUntilVisible(action, 220, scrollable: find.byType(Scrollable).first);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+
+    expect(smartScanRequested, isTrue);
+    expect(find.text('Smart Scan programmé pour le test.'), findsOneWidget);
+  });
+
   testWidgets('quarantine screen explains encrypted-copy behavior and actions', (tester) async {
     const channel = MethodChannel('com.ikar.assistant/native');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
