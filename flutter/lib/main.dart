@@ -39,8 +39,8 @@ const modules = <SecurityModule>[
   SecurityModule('Téléchargements', 'Analyse des fichiers autorisés', Icons.download_outlined, 'Dossier à autoriser'),
   SecurityModule('Stockage', 'Accès partagé, diagnostic et autorisations Android', Icons.folder_open_outlined, 'Autorisation Android'),
   SecurityModule('Quarantaine', 'Copies chiffrées et restauration', Icons.lock_outline, 'Coffre local chiffré'),
-  SecurityModule('Pare-feu', 'Filtrage DNS IPv4 local', Icons.public, 'Arrêté par défaut'),
-  SecurityModule('Web Shield', 'Navigation protégée sans VPN ou protection réseau globale', Icons.travel_explore, 'Navigateur + VPN facultatif'),
+  SecurityModule('Pare-feu', 'Tunnel réseau IPv4/IPv6 et règles par application, domaine, IP ou port', Icons.public, 'Arrêté par défaut'),
+  SecurityModule('Web Shield', 'Contrôle dans le navigateur IKAR et filtrage réseau facultatif', Icons.travel_explore, 'Navigateur + VPN facultatif'),
   SecurityModule('Confidentialité', 'Blocage de pisteurs dans IKAR', Icons.visibility_off_outlined, 'Navigateur IKAR uniquement'),
   SecurityModule('Notifications', 'Alertes du téléphone', Icons.notifications_none, 'Autorisation Android requise'),
   SecurityModule('Assistant IA', 'Conversation avec le moteur natif IKAR', Icons.auto_awesome, 'Local / en ligne selon connexion'),
@@ -329,7 +329,7 @@ class _ModulePageState extends State<ModulePage> {
     super.initState();
     if (widget.module.title == 'Quarantaine') _loadBackups();
     if (widget.module.title == 'Pare-feu') _loadFirewall();
-    if (widget.module.title == 'Antivirus local') _loadInstalledAppScanStatus();
+    if (widget.module.title == 'Antivirus local') { _loadInstalledAppScanStatus(); _loadDownloadStatus(); }
     if (widget.module.title == 'Notifications') _loadNotificationStatus();
     if (widget.module.title == 'Téléchargements') _loadDownloadStatus();
     if (widget.module.title == 'Stockage') _loadStorageStatus();
@@ -382,6 +382,12 @@ class _ModulePageState extends State<ModulePage> {
     final result = await callNative('scanInstalledAppsNow');
     await _loadInstalledAppScanStatus();
     if (mounted) setState(() => message = result['message']?.toString() ?? 'Analyse en arrière-plan planifiée.');
+  });
+
+  Future<void> _smartScan() => _run(() async {
+    final result = await callNative('smartScanNow');
+    await Future.wait([_loadInstalledAppScanStatus(), _loadDownloadStatus()]);
+    if (mounted) setState(() => message = result['message']?.toString() ?? 'Smart Scan programmé.');
   });
 
   Future<void> _scan() => _run(() async {
@@ -676,6 +682,16 @@ class _ModulePageState extends State<ModulePage> {
         )),
         if (title == 'Antivirus local') ...[
           _notice('IKAR analyse le fichier choisi et peut aussi examiner en arrière-plan les APK installés. Les analyses périodiques sont planifiées par Android; leur exécution peut être retardée par les restrictions de batterie du fabricant. La notification de fin confirme chaque analyse réellement exécutée. Les résultats heuristiques ou YARA doivent être vérifiés.'),
+          _action('Lancer Smart Scan (applications + stockage autorisé)', Icons.radar, _smartScan),
+          if (downloadStatus != null) ...[
+            _detail('Périmètre stockage', downloadStatus!['scope']?.toString() ?? 'Aucun accès autorisé'),
+            _detail('Dernier contrôle du stockage', downloadStatus!['lastCompletedAt'] is num && (downloadStatus!['lastCompletedAt'] as num) > 0
+                ? DateTime.fromMillisecondsSinceEpoch((downloadStatus!['lastCompletedAt'] as num).toInt()).toLocal().toString()
+                : 'Pas encore exécuté'),
+            _detail('Fichiers analysés', '${downloadStatus!['lastScannedCount'] ?? 0}'),
+            _detail('Fichiers signalés', '${downloadStatus!['lastFlaggedCount'] ?? 0}'),
+            _detail('Fichiers non vérifiés', '${downloadStatus!['lastUnscannedCount'] ?? 0}'),
+          ],
           const SizedBox(height: 14),
           _action('Autoriser les notifications IKAR', Icons.notifications_active_outlined, () => _run(() async {
             final permission = await callNative('requestPostNotificationsPermission');
