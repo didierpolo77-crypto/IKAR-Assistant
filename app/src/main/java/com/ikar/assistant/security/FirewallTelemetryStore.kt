@@ -12,10 +12,13 @@ import java.util.concurrent.TimeUnit
 object FirewallTelemetryStore {
     private const val PREFS = "ikar_firewall_flow_history"
     private const val KEY_EVENTS = "events"
+    private const val KEY_DNS_EVENTS = "dns_events"
     private const val MAX_EVENTS = 300
+    private const val MAX_DNS_EVENTS = 300
     private const val RECENT_WINDOW_MS = 5 * 60 * 1000L
     private val lock = Any()
     private val events = ArrayDeque<JSONObject>()
+    private val dnsEvents = ArrayDeque<JSONObject>()
     @Volatile private var initialized = false
     private var preferences: android.content.SharedPreferences? = null
     private val writer = ThreadPoolExecutor(
@@ -38,6 +41,14 @@ object FirewallTelemetryStore {
                     if (events.size >= MAX_EVENTS) break
                 }
             }
+            runCatching {
+                val storedDns = JSONArray(prefs.getString(KEY_DNS_EVENTS, "[]") ?: "[]")
+                for (index in storedDns.length() - 1 downTo 0) {
+                    val item = storedDns.optJSONObject(index) ?: continue
+                    dnsEvents.addLast(JSONObject(item.toString()))
+                    if (dnsEvents.size >= MAX_DNS_EVENTS) break
+                }
+            }
             initialized = true
         }
     }
@@ -50,6 +61,7 @@ object FirewallTelemetryStore {
         destinationHost: String? = null,
         policyAction: String? = null,
         encryptedDns: String? = null,
+        domainVisibility: String? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
         if (!initialized) return
@@ -60,6 +72,7 @@ object FirewallTelemetryStore {
             .put("destinationAddress", destinationAddress).put("destinationPort", destinationPort)
             .put("destinationHost", destinationHost ?: JSONObject.NULL)
             .put("encryptedDns", encryptedDns ?: JSONObject.NULL)
+            .put("domainVisibility", domainVisibility ?: JSONObject.NULL)
             .put("uid", uid ?: JSONObject.NULL)
             .put("appNames", JSONArray(appNames)).put("packageNames", JSONArray(packageNames))
             .put("allowed", allowed)
