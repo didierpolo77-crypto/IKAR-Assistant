@@ -168,7 +168,7 @@ void main() {
     );
     expect(manualScanAction, findsOneWidget);
     expect(find.text('Analyser les applications installées'), findsOneWidget);
-    expect(find.textContaining('doivent être vérifiés'), findsOneWidget);
+    expect(find.text('Lancer Smart Scan (applications + stockage autorisé)'), findsOneWidget);
   });
 
 
@@ -241,9 +241,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(card);
     await tester.pumpAndSettle();
-    final action = find.text('Lancer Smart Scan (applications + stockage autorisé)');
-    await tester.scrollUntilVisible(action, 220, scrollable: find.byType(Scrollable).first);
+    final action = find.widgetWithText(
+      FilledButton,
+      'Lancer Smart Scan (applications + stockage autorisé)',
+    );
+    await tester.ensureVisible(action);
     await tester.tap(action);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pumpAndSettle();
 
     expect(smartScanRequested, isTrue);
