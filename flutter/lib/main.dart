@@ -1031,9 +1031,22 @@ class _ModulePageState extends State<ModulePage> {
              ));
            })),
         ] else if (title == 'Web Shield') ...[
-          _notice('MODE 1 — SANS VPN : le navigateur intégré IKAR vérifie les destinations avec Safe Browsing Android, les règles de domaines bloqués ci-dessous et le blocage des pisteurs connus. Cette protection ne couvre que les pages et ressources chargées dans ce navigateur.'),
+          _notice('MODE NAVIGATEUR : Safe Browsing Android et les règles locales protègent les pages ouvertes dans le navigateur IKAR. Chrome, Firefox et Opera sont couverts par le filtrage DNS global lorsque le VPN IKAR est effectivement actif.'),
           const SizedBox(height: 12),
-          const Text('DOMAINES À BLOQUER', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          const Text('BASE DE RÉPUTATION WEB', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
+          _detail('Domaines actifs', '${webReputation?['domainCount'] ?? 0}'),
+          _detail('Sources validées', '${webReputation?['sourceCount'] ?? 0}'),
+          _detail('Dernière mise à jour', ((webReputation?['lastUpdatedAt'] as num?)?.toInt() ?? 0) > 0
+            ? DateTime.fromMillisecondsSinceEpoch((webReputation!['lastUpdatedAt'] as num).toInt()).toLocal().toString()
+            : 'Aucune synchronisation'),
+          _notice('${webReputation?['status'] ?? 'Base de réputation Web non synchronisée.'}\\n${webReputation?['updateStatus'] ?? 'Aucun résultat de synchronisation.'}'),
+          ...((webReputation?['sources'] as List? ?? const []).map((raw) {
+            final source = Map<String, dynamic>.from(raw as Map);
+            return _detail('${source['name']} · ${source['category']}', '${source['count']} domaines · ${source['status']}');
+          })),
+          _action('Actualiser la base de réputation', Icons.sync, _updateWebReputation),
+          const SizedBox(height: 12),
+          const Text('DOMAINES À BLOQUER MANUELLEMENT', style: TextStyle(color: green, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           TextField(
             controller: blockedHostController,
@@ -1070,13 +1083,13 @@ class _ModulePageState extends State<ModulePage> {
             await callNative('openSafeBrowser');
           })),
           const SizedBox(height: 18),
-          _notice('MODE 2 — PROTECTION GLOBALE : active le tunnel VPN local IKAR pour faire passer le trafic réseau du téléphone par le moteur de règles. Android demandera ton autorisation. La couverture des domaines et le déchiffrement HTTPS ne sont pas garantis : les requêtes DNS et les connexions chiffrées ne sont pas encore toutes inspectées.'),
+          _notice('MODE 2 — PROTECTION GLOBALE : le tunnel local Hev + AdGuard DnsLibs achemine IPv4/IPv6 et filtre les requêtes DNS classiques UDP/TCP 53 avec la base de réputation locale. DoH/DoT/DoQ peuvent masquer les domaines ; les connexions HTTPS non vérifiables sont signalées. IKAR ne déchiffre pas TLS.'),
           const SizedBox(height: 10),
           _action('Activer la protection réseau globale', Icons.shield, () => _run(() async {
             final result = await callNative('startFirewall');
             if (!mounted) return;
             setState(() => message = result['dnsFirewallRunning'] == true
-              ? 'Tunnel réseau IKAR confirmé actif. La protection par domaine reste partielle.'
+              ? 'Tunnel Hev et moteur DNS AdGuard confirmés actifs. Les limites DoH/DoT/HTTPS restent affichées.'
               : 'Le tunnel n’a pas confirmé son démarrage : ${result['lastError'] ?? 'vérifie l’autorisation et le diagnostic'}');
           })),
           const SizedBox(height: 8),
