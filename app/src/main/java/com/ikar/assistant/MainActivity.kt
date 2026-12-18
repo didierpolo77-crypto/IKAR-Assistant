@@ -127,6 +127,10 @@ class MainActivity : FlutterActivity() {
             startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
             startupStep("public_intel_daily_schedule") { PublicIntelScheduler.enable(this) }
             startupStep("public_intel_initial_sync") { PublicIntelScheduler.updateNow(this) }
+            startupStep("web_reputation_schedule") { WebReputationScheduler.enable(this) }
+            startupStep("web_reputation_initial_sync") {
+                if (WebReputationStore.sourceSummaries(this).isEmpty()) WebReputationScheduler.updateNow(this)
+            }
             // Abuse.ch feeds were retired from the IKAR data plan; no network update is started here.
             }
         }, 1200L)
@@ -486,6 +490,13 @@ class MainActivity : FlutterActivity() {
                     mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this))
                 }
                 "getFirewallStatus" -> respondOnIo(result, "FIREWALL_STATUS_FAILED") { firewallStatus() }
+                "getWebReputationStatus" -> respondOnIo(result, "WEB_REPUTATION_STATUS_FAILED") {
+                    WebReputationStore.status(this)
+                }
+                "updateWebReputationNow" -> {
+                    WebReputationScheduler.updateNow(this)
+                    respond(result, mapOf("scheduled" to true, "message" to "Mise à jour de la base des domaines malveillants programmée."))
+                }
                 "smartScanNow" -> respondOnIo(result, "SMART_SCAN_SCHEDULE_FAILED") {
                     val storage = downloadMonitoringStatus()
                     val storageAvailable = storage["enabled"] == true
@@ -1425,6 +1436,10 @@ class MainActivity : FlutterActivity() {
             "destinationPorts" to (telemetry["destinationPorts"] ?: emptyList<Any>()),
             "knownDomains" to (telemetry["knownDomains"] ?: emptyList<Any>()),
             "encryptedDnsFlows" to (telemetry["encryptedDnsFlows"] ?: emptyList<Any>()),
+            "dnsHistory" to (telemetry["dnsHistory"] ?: emptyList<Any>()),
+            "dnsEvaluatedQueryCount" to (telemetry["dnsEvaluatedQueryCount"] ?: 0),
+            "dnsBlockedQueryCount" to (telemetry["dnsBlockedQueryCount"] ?: 0),
+            "dnsAllowedQueryCount" to (telemetry["dnsAllowedQueryCount"] ?: 0),
             "allowedFlowCount" to (telemetry["allowedFlowCount"] ?: 0),
             "loggedOnlyFlowCount" to (telemetry["loggedOnlyFlowCount"] ?: 0),
             "blockedFlowCount" to (telemetry["blockedFlowCount"] ?: 0),
@@ -1519,9 +1534,15 @@ class MainActivity : FlutterActivity() {
         val consentGranted = VpnService.prepare(this) == null
         val prefs = getSharedPreferences("ikar_security_center", MODE_PRIVATE)
         val running = prefs.getBoolean("firewall_running", false) && HevSocks5TunnelBridge.isRunning()
+        val dnsRunning = running && prefs.getBoolean("dns_firewall_running", false) && IkarDnsProxyEngine.isRunning()
+        val reputation = WebReputationStore.status(this)
         val stats = getSharedPreferences("ikar_dns_firewall_stats", MODE_PRIVATE)
-        return mapOf("vpnConsentGranted" to consentGranted, "dnsFirewallRunning" to running,
-            "mode" to (prefs.getString("firewall_mode", if (running) "VPN complet IPv4/IPv6 via Hev" else "Arrêté") ?: "Arrêté"),
+        return mapOf("vpnConsentGranted" to consentGranted, "dnsFirewallRunning" to dnsRunning,
+            "networkTunnelRunning" to running,
+            "dnsEngineRunning" to dnsRunning,
+            "dnsEngine" to (prefs.getString("dns_engine", "AdGuard DnsLibs 2.11.2") ?: "AdGuard DnsLibs 2.11.2"),
+            "webReputation" to reputation,
+            "mode" to (prefs.getString("firewall_mode", if (running) "VPN complet IPv4/IPv6 via Hev + AdGuard DNS" else "Arrêté") ?: "Arrêté"),
             "lastError" to (prefs.getString("firewall_last_error", null) ?: ""),
             "policyGateInstalled" to HevNativeFlowCallback.isPolicyGateInstalled(),
             "hevTunnelRunning" to HevSocks5TunnelBridge.isRunning(),
