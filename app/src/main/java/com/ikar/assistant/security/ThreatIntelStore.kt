@@ -263,15 +263,8 @@ object ThreatIntelStore {
         return removed
     }
 
-    fun customBlockedHosts(context: Context): List<String> {
-        val result = mutableListOf<String>()
-        database(context).rawQuery(
-            "SELECT host FROM indicators WHERE kind = 'custom_block' ORDER BY host ASC", null
-        ).use { cursor ->
-            while (cursor.moveToNext()) result += cursor.getString(0)
-        }
-        return result
-    }
+    fun customBlockedHosts(context: Context): List<String> =
+        loadHostIndicators(context).map { it.host }.distinct().sorted()
 
     /** Retired feed URLs are ignored; only explicit user block rules can match. */
     fun isKnownMalicious(context: Context, rawUrl: String): Boolean {
