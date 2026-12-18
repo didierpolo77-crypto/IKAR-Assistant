@@ -2,9 +2,9 @@ name: Build IKAR Assistant Android APK
 
 on:
   push:
-    branches: [ "integration/ikar-public-intel-armv7", "main", "feature/flutter-dart-migration", "feature/global-protection-and-assistant", "feature/antivirus-quarantine-hardening", "feature/gemini-provider-choice", "fix/ai-storage-diagnostics", "fix/threat-intel-key-save-diagnostics" ]
+    branches: [ "integration/ikar-public-intel-armv7", "feature/base44-secure-device-pairing-2026-12-12", "main", "feature/flutter-dart-migration", "feature/global-protection-and-assistant", "feature/antivirus-quarantine-hardening", "feature/gemini-provider-choice", "fix/ai-storage-diagnostics", "fix/threat-intel-key-save-diagnostics" ]
   pull_request:
-    branches: [ "main", "feature/ikar-apk-signing" ]
+    branches: [ "main", "feature/ikar-apk-signing", "integration/ikar-public-intel-armv7" ]
   workflow_dispatch:
 
 permissions:

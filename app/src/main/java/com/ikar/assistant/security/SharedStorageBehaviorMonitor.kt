@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.content.Context
+import java.util.concurrent.Executors
 
 /**
  * Observes only shared MediaStore change notifications while IKAR is in foreground.
@@ -16,6 +17,9 @@ object SharedStorageBehaviorMonitor {
     private var observer: ContentObserver? = null
     private var resolver: ContentResolver? = null
     private const val PREFS = "ikar_behavior_monitor"
+    private val auditScheduler = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "ikar-folder-audit-enqueue").apply { isDaemon = true }
+    }
 
     @Synchronized
     fun start(context: Context) {
@@ -47,7 +51,9 @@ object SharedStorageBehaviorMonitor {
                     val lastScheduled = prefs.getLong("last_download_audit_scheduled_at", 0L)
                     if (now - lastScheduled >= 10_000L) {
                         prefs.edit().putLong("last_download_audit_scheduled_at", now).apply()
-                        FolderAuditScheduler.scheduleAfterSharedFileChange(appContext)
+                        auditScheduler.execute {
+                            runCatching { FolderAuditScheduler.scheduleAfterSharedFileChange(appContext) }
+                        }
                     }
                 }
             }

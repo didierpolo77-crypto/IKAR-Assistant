@@ -21,7 +21,6 @@ data class FileScanReport(
     val indicators: List<String>,
     val verdict: String,
     val updateAssessment: String? = null,
-    val malwareBazaar: MalwareBazaarReport? = null,
     val engines: List<String> = emptyList(),
     val apkComponentFindings: List<String> = emptyList()
 )
@@ -33,16 +32,12 @@ data class FileScanReport(
 internal object AntivirusVerdictPolicy {
     fun evaluate(
         malformed: Boolean,
-        exactHashMatch: Boolean,
         yaraMatchCount: Int,
-        urlhausMatch: Boolean,
         otherIndicators: Boolean,
         officialYaraAvailable: Boolean
     ): String = when {
         malformed -> "Fichier invalide ou non vérifiable"
-        exactHashMatch -> "Malware identifié par empreinte SHA-256 — confirmation exacte"
         yaraMatchCount > 0 -> "Règle YARA locale déclenchée — vérification recommandée"
-        urlhausMatch -> "Correspondance avec un indicateur URLhaus — vérification recommandée"
         otherIndicators -> "Vérification recommandée"
         !officialYaraAvailable ->
             "Analyse partielle — aucun indicateur trouvé par les moteurs disponibles; libyara complet indisponible"
@@ -73,7 +68,7 @@ object FileScanner {
         "android.permission.READ_PHONE_STATE" to "État du téléphone"
     )
 
-    fun scan(context: Context, uri: Uri, enrichOnline: Boolean = true): FileScanReport {
+    fun scan(context: Context, uri: Uri): FileScanReport {
         val resolver = context.contentResolver
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor ->
@@ -124,14 +119,6 @@ object FileScanner {
                 val match = PublicIntelStore.containsHash(context, algorithm, value) ?: continue
                 indicators += "Correspondance catalogue public hors ligne (${match.sources}, ${match.algorithm.uppercase()}): indicateur à examiner, pas preuve suffisante d’infection."
             }
-            val knownPayloadIndicator = ThreatIntelStore.isKnownSha256(context, hash)
-            if (knownPayloadIndicator) {
-                indicators += "Empreinte SHA-256 présente dans le flux URLhaus de payloads collectés : indicateur à examiner, pas preuve suffisante d'infection."
-            }
-            val threatFoxHashIndicator = ThreatFoxStore.isKnownSha256(context, hash, minConfidence = 70)
-            if (threatFoxHashIndicator) {
-                indicators += "Empreinte SHA-256 présente dans ThreatFox avec confiance d'au moins 70/100 : correspondance à examiner, pas preuve suffisante d'infection."
-            }
             val apkByName = name.endsWith(".apk", ignoreCase = true)
             val header = ByteArray(4)
             temp.inputStream().use { it.read(header) }
@@ -156,15 +143,6 @@ object FileScanner {
             }
             yaraMatches.forEach { match ->
                 indicators += "Règle YARA locale ${match.rule} : ${match.detail}"
-            }
-            // Enrich local YARA/hash results with MalwareBazaar metadata. Only hashes and rule names leave the device.
-            val malwareBazaar = MalwareBazaarClient.enrich(
-                context, hash, yaraMatches.map { it.rule }, allowNetwork = enrichOnline
-            )
-            if (malwareBazaar?.exactHashMatch == true) {
-                indicators += "Empreinte SHA-256 confirmée dans MalwareBazaar${malwareBazaar.family?.let { " : famille $it" } ?: ""}."
-            } else if (malwareBazaar?.relatedRuleFamilies?.isNotEmpty() == true) {
-                indicators += "Familles associées aux règles YARA (références MalwareBazaar, pas identification exacte) : ${malwareBazaar.relatedRuleFamilies.values.flatten().distinct().joinToString(", ")}."
             }
             val clamAvStatus = ClamAvEngineStatus.inspect(context)
 
@@ -249,9 +227,7 @@ object FileScanner {
             }
             val verdict = AntivirusVerdictPolicy.evaluate(
                 malformed = malformed,
-                exactHashMatch = malwareBazaar?.exactHashMatch == true,
                 yaraMatchCount = yaraMatches.size,
-                urlhausMatch = knownPayloadIndicator,
                 otherIndicators = indicators.isNotEmpty(),
                 officialYaraAvailable = usingOfficialYara
             )
@@ -262,8 +238,6 @@ object FileScanner {
                     usingOfficialYara -> "libyara 4.5.0 officiel ARMv7 exécuté (${yaraMatches.size} règle(s) déclenchée(s))"
                     else -> "Moteur Kotlin YARA-compatible (sous-ensemble, lecture en flux) exécuté (${yaraMatches.size} règle(s)); seules les règles intégrées sont analysées : YARA Forge nécessite libyara natif. Libyara indisponible : ${nativeYara.error ?: "raison inconnue"}"
                 })
-                add("URLhaus SHA-256 (${if (ThreatIntelStore.hashCount(context) > 0) "base présente" else "base absente"})")
-                add("ThreatFox IOC (${ThreatFoxStore.activeCount(context)} indicateurs non expirés)")
                 add("ClamAV : ${clamAvStatus.detail}")
                 add("Base YARA Forge : ${YaraForgeRulesStatus.status(context)}")
             }
@@ -286,7 +260,6 @@ object FileScanner {
                 indicators = indicators,
                 verdict = verdict,
                 updateAssessment = updateAssessment,
-                malwareBazaar = malwareBazaar,
                 engines = engines,
                 apkComponentFindings = apkComponentFindings
             )

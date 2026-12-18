@@ -9,6 +9,7 @@ internal object EncryptedDnsClassifier {
     private val knownDohHosts = setOf(
         "dns.google",
         "cloudflare-dns.com",
+        "dns.cloudflare.com",
         "mozilla.cloudflare-dns.com",
         "dns.quad9.net",
         "dns.adguard-dns.com",

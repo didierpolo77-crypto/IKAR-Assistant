@@ -21,6 +21,13 @@ class IkarNetworkPolicyEngineTest {
         assertEquals("block", engine.evaluate(flow, listOf(block, allow)).ruleId)
     }
 
+    @Test fun logOnlyRuleProducesDistinctNonBlockingDecision() {
+        val logOnly = rule("observe", IkarNetworkPolicyEngine.Action.LOG_ONLY, IkarNetworkPolicyEngine.Source.USER)
+        val decision = engine.evaluate(flow, listOf(logOnly))
+        assertEquals(IkarNetworkPolicyEngine.Action.LOG_ONLY, decision.action)
+        assertEquals("observe", decision.ruleId)
+    }
+
     @Test fun confirmedThreatCannotBeOverriddenByAllow() {
         val decision = engine.evaluate(
             flow,
@@ -85,6 +92,16 @@ class IkarNetworkPolicyEngineTest {
         val broad = rule("broad", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
         val specific = broad.copy(id = "specific", port = 443, protocol = IkarNetworkPolicyEngine.Protocol.TCP)
         assertEquals("specific", engine.evaluate(flow, listOf(broad, specific)).ruleId)
+    }
+
+    @Test fun packageRuleMatchesOnlyTheAttributedInstalledApplication() {
+        val appRule = rule("chrome", IkarNetworkPolicyEngine.Action.BLOCK, IkarNetworkPolicyEngine.Source.USER)
+            .copy(packageName = "com.android.chrome")
+        assertEquals(IkarNetworkPolicyEngine.Action.BLOCK, engine.evaluate(flow, listOf(appRule)).action)
+        assertEquals(
+            IkarNetworkPolicyEngine.Action.ALLOW,
+            engine.evaluate(flow.copy(packageName = "com.example.other"), listOf(appRule)).action
+        )
     }
 
     @Test fun appRuleDoesNotMatchUnknownUidEvenIfPackageNameIsPresent() {

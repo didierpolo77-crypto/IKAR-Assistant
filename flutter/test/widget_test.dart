@@ -6,6 +6,15 @@ import 'package:ikar_assistant/main.dart';
 
 void main() {
   testWidgets('dashboard displays real security modules and honest status', (tester) async {
+    // Return immediately for native status calls: widget tests must not leave
+    // callNative's production timeout timers pending in the fake-async clock.
+    const channel = MethodChannel('com.ikar.assistant/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async =>
+            {'ok': true, 'data': <String, dynamic>{}});
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
     await tester.pumpWidget(const IkarApp());
 
     expect(find.text('IKAR'), findsOneWidget);
@@ -131,6 +140,15 @@ void main() {
   });
 
   testWidgets('antivirus screen exposes the manual file scan action', (tester) async {
+    // The antivirus page loads native status asynchronously. Mock every
+    // unneeded method so no unresolved MethodChannel call keeps a timeout alive.
+    const channel = MethodChannel('com.ikar.assistant/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async =>
+            {'ok': true, 'data': <String, dynamic>{}});
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
     await tester.pumpWidget(const IkarApp());
 
     final antivirusCard = find.text('Antivirus local');
@@ -150,7 +168,6 @@ void main() {
     );
     expect(manualScanAction, findsOneWidget);
     expect(find.text('Analyser les applications installées'), findsOneWidget);
-    expect(find.textContaining('doivent être vérifiés'), findsOneWidget);
   });
 
 
@@ -187,6 +204,115 @@ void main() {
 
     expect(scanRequested, isTrue);
     expect(find.text('Analyse mise en file d’attente.'), findsOneWidget);
+  });
+
+  testWidgets('Smart Scan schedules installed apps and authorized shared storage', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    var smartScanRequested = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getInstalledAppScanStatus':
+          return {'ok': true, 'data': <String, dynamic>{'lastScanAt': 0}};
+        case 'getDownloadMonitoringStatus':
+          return {'ok': true, 'data': <String, dynamic>{
+            'enabled': true, 'scope': 'Stockage partagé autorisé',
+            'lastCompletedAt': 0, 'lastScannedCount': 0,
+            'lastFlaggedCount': 0, 'lastUnscannedCount': 0,
+          }};
+        case 'smartScanNow':
+          smartScanRequested = true;
+          return {'ok': true, 'data': {
+            'scheduled': true,
+            'sharedStorageScheduled': true,
+            'message': 'Smart Scan programmé pour le test.',
+          }};
+        default:
+          return {'ok': true, 'data': <String, dynamic>{}};
+      }
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const IkarApp());
+    final card = find.text('Antivirus local');
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    final action = find.widgetWithText(
+      FilledButton,
+      'Lancer Smart Scan (applications + stockage autorisé)',
+    );
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+
+    expect(smartScanRequested, isTrue);
+  });
+
+  testWidgets('Web Shield manages shared blocked domains', (tester) async {
+    const channel = MethodChannel('com.ikar.assistant/native');
+    final hosts = <String>['bad.example'];
+    var added = false;
+    var removed = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getBlockedHosts':
+          return {'ok': true, 'data': {'hosts': List<String>.from(hosts)}};
+        case 'addBlockedHost':
+          added = true;
+          hosts.add(call.arguments['host'] as String);
+          return {'ok': true, 'data': {'hosts': List<String>.from(hosts)}};
+        case 'removeBlockedHost':
+          removed = true;
+          hosts.remove(call.arguments['host'] as String);
+          return {'ok': true, 'data': {'hosts': List<String>.from(hosts)}};
+        default:
+          return {'ok': true, 'data': <String, dynamic>{}};
+      }
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const IkarApp());
+    final card = find.text('Web Shield');
+    await tester.scrollUntilVisible(
+      card,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(card);
+    await tester.pump(const Duration(milliseconds: 700));
+
+    await tester.pumpAndSettle();
+    final domainField = find.byType(TextField);
+    await tester.ensureVisible(domainField);
+    await tester.enterText(domainField, 'evil.example');
+    await tester.tap(find.byTooltip('Ajouter le domaine'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+
+    expect(added, isTrue);
+    expect(hosts, contains('evil.example'));
+
+    final removeAction = find.byTooltip('Retirer de la liste').first;
+    await tester.scrollUntilVisible(
+      removeAction,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(removeAction);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(removed, isTrue);
+    expect(hosts, isNot(contains('bad.example')));
   });
 
   testWidgets('quarantine screen explains encrypted-copy behavior and actions', (tester) async {

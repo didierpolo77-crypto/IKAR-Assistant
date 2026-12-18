@@ -18,6 +18,7 @@ object FirewallTelemetryStore {
     private val events = ArrayDeque<JSONObject>()
     @Volatile private var initialized = false
     private var preferences: android.content.SharedPreferences? = null
+    @Volatile private var appContext: Context? = null
     private val writer = ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64),
         { runnable -> Thread(runnable, "ikar-firewall-history").apply { isDaemon = true } },
@@ -30,6 +31,7 @@ object FirewallTelemetryStore {
             if (initialized) return
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             preferences = prefs
+            appContext = context.applicationContext
             runCatching {
                 val stored = JSONArray(prefs.getString(KEY_EVENTS, "[]") ?: "[]")
                 for (index in stored.length() - 1 downTo 0) {
@@ -48,6 +50,7 @@ object FirewallTelemetryStore {
         appNames: List<String>, packageNames: List<String>,
         allowed: Boolean, reason: String,
         destinationHost: String? = null,
+        policyAction: String? = null,
         encryptedDns: String? = null,
         timestamp: Long = System.currentTimeMillis()
     ) {
@@ -59,9 +62,20 @@ object FirewallTelemetryStore {
             .put("destinationAddress", destinationAddress).put("destinationPort", destinationPort)
             .put("destinationHost", destinationHost ?: JSONObject.NULL)
             .put("encryptedDns", encryptedDns ?: JSONObject.NULL)
+            .put("domainVisibility", when {
+                destinationPort == 443 && destinationHost.isNullOrBlank() -> "Domaine non vérifiable — HTTPS/QUIC chiffré sans nom corrélé"
+                destinationHost.isNullOrBlank() -> "Domaine non identifié"
+                else -> "Domaine associé via observation DNS"
+            })
             .put("uid", uid ?: JSONObject.NULL)
             .put("appNames", JSONArray(appNames)).put("packageNames", JSONArray(packageNames))
-            .put("allowed", allowed).put("decision", if (allowed) "AUTORISÉ" else "BLOQUÉ")
+            .put("allowed", allowed)
+            .put("policyAction", policyAction ?: if (allowed) "ALLOW" else "BLOCK")
+            .put("decision", when (policyAction) {
+                "LOG_ONLY" -> "AUTORISÉ — JOURNALISÉ"
+                "BLOCK" -> "BLOQUÉ"
+                else -> if (allowed) "AUTORISÉ" else "BLOQUÉ"
+            })
             .put("reason", reason.ifBlank { if (allowed) "Autorisé par la politique active" else "Bloqué par la politique active" })
         synchronized(lock) {
             events.addFirst(event)
@@ -100,6 +114,16 @@ object FirewallTelemetryStore {
             "destinationIps" to copy.map { it.optString("destinationAddress") }.filter { it.isNotBlank() }.distinct().take(30),
             "destinationPorts" to copy.map { it.optInt("destinationPort") }.distinct().sorted(),
             "knownDomains" to copy.map { it.optString("destinationHost") }.filter { it.isNotBlank() }.distinct().take(50),
+            "androidPrivateDns" to (appContext?.let { IkarPrivateDnsInspector.snapshot(it) } ?: mapOf("status" to "indisponible")),
+            "unverifiedEncryptedFlows" to copy.filter { it.optInt("destinationPort") == 443 && it.isNull("destinationHost") }.map { event ->
+                mapOf(
+                    "app" to event.optJSONArray("appNames").toStringList().joinToString(" / ").ifBlank { "Application non identifiée" },
+                    "destination" to event.optString("destinationAddress"),
+                    "protocol" to event.optString("protocol"),
+                    "timestamp" to event.optLong("timestamp"),
+                    "status" to "Domaine non vérifiable — flux HTTPS/QUIC chiffré"
+                )
+            }.distinctBy { it["destination"].toString() + ":" + it["protocol"].toString() }.take(20),
             "encryptedDnsFlows" to copy.filter { !it.isNull("encryptedDns") }.map { event ->
                 mapOf(
                     "app" to event.optJSONArray("appNames").toStringList().joinToString(" / ").ifBlank { "Application non identifiée" },
@@ -109,7 +133,8 @@ object FirewallTelemetryStore {
                     "timestamp" to event.optLong("timestamp")
                 )
             }.distinctBy { "${it["destination"]}:${it["port"]}:${it["classification"]}" }.take(20),
-            "allowedFlowCount" to copy.count { it.optBoolean("allowed") },
+            "allowedFlowCount" to copy.count { it.optBoolean("allowed") && it.optString("policyAction", "ALLOW") != "LOG_ONLY" },
+            "loggedOnlyFlowCount" to copy.count { it.optString("policyAction") == "LOG_ONLY" },
             "blockedFlowCount" to blocked.size,
             "blockedReasons" to blocked.map { it.optString("reason") }.filter { it.isNotBlank() }.distinct().take(10),
             "history" to copy.map { event ->
@@ -121,7 +146,10 @@ object FirewallTelemetryStore {
                     "destinationAddress" to event.optString("destinationAddress"), "destinationPort" to event.optInt("destinationPort"),
                     "destinationHost" to if (event.isNull("destinationHost")) "" else event.optString("destinationHost"),
                     "encryptedDns" to if (event.isNull("encryptedDns")) "" else event.optString("encryptedDns"),
-                    "allowed" to event.optBoolean("allowed"), "decision" to event.optString("decision"),
+                    "domainVisibility" to event.optString("domainVisibility", "Domaine non identifié"),
+                    "allowed" to event.optBoolean("allowed"),
+                    "policyAction" to event.optString("policyAction", if (event.optBoolean("allowed")) "ALLOW" else "BLOCK"),
+                    "decision" to event.optString("decision"),
                     "reason" to event.optString("reason")
                 )
             }
