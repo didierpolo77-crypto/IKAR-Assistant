@@ -142,37 +142,37 @@ object IkarDnsProxyEngine {
     }
 
     private fun recordProcessedEvent(context: Context, event: DnsRequestProcessedEvent) {
-        val rules = event.rules.orEmpty().filter { it.isNotBlank() }
-        val blockReason = event.blockingReason?.toString().orEmpty()
-        val status = event.status.orEmpty()
-        val blocked = blockReason.isNotBlank() && !blockReason.equals("NONE", true) ||
+        val rules = event.getRules().orEmpty().filter { it.isNotBlank() }
+        val blockReason = event.getBlockingReason()?.toString().orEmpty()
+        val status = event.getStatus().orEmpty()
+        val blocked = (blockReason.isNotBlank() && !blockReason.equals("NONE", true)) ||
             status.contains("blocked", ignoreCase = true)
         val reason = when {
             rules.isNotEmpty() -> rules.take(4).joinToString(" ; ")
             blockReason.isNotBlank() && !blockReason.equals("NONE", true) -> blockReason
-            !event.error.isNullOrBlank() -> event.error
+            !event.getError().isNullOrBlank() -> event.getError()
             status.isNotBlank() -> status
             else -> "Requête DNS traitée par AdGuard DnsLibs"
         }
         FirewallTelemetryStore.recordDnsEvent(
-            domain = event.domain.orEmpty(),
-            queryType = event.type.orEmpty(),
+            domain = event.getDomain().orEmpty(),
+            queryType = event.getType().orEmpty(),
             status = status,
             blocked = blocked,
             reason = reason,
             rules = rules,
-            cacheHit = event.isCacheHit,
-            dnssec = event.isDNSSEC,
-            elapsedMillis = event.elapsed,
-            upstreamId = event.upstreamId,
-            timestamp = event.startTime
+            cacheHit = event.isCacheHit(),
+            dnssec = event.isDNSSEC(),
+            elapsedMillis = event.getElapsed(),
+            upstreamId = event.getUpstreamId(),
+            timestamp = event.getStartTime()
         )
 
         val stats = context.getSharedPreferences(DNS_STATS, Context.MODE_PRIVATE)
-        val editor = stats.edit().putString("last_domain", event.domain.orEmpty())
+        val editor = stats.edit().putString("last_domain", event.getDomain().orEmpty())
         if (blocked) editor.putLong("blocked_count", stats.getLong("blocked_count", 0L) + 1L)
         else editor.putLong("allowed_count", stats.getLong("allowed_count", 0L) + 1L)
-        if (!event.error.isNullOrBlank()) editor.putLong("error_count", stats.getLong("error_count", 0L) + 1L)
+        if (!event.getError().isNullOrBlank()) editor.putLong("error_count", stats.getLong("error_count", 0L) + 1L)
         editor.apply()
     }
 
