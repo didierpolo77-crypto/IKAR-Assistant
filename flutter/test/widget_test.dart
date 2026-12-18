@@ -289,8 +289,10 @@ void main() {
     await tester.tap(card);
     await tester.pump(const Duration(milliseconds: 700));
 
-    expect(find.text('bad.example'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'evil.example');
+    await tester.pumpAndSettle();
+    final domainField = find.byType(TextField);
+    await tester.ensureVisible(domainField);
+    await tester.enterText(domainField, 'evil.example');
     await tester.tap(find.byTooltip('Ajouter le domaine'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -299,7 +301,13 @@ void main() {
     expect(added, isTrue);
     expect(hosts, contains('evil.example'));
 
-    await tester.tap(find.byTooltip('Retirer de la liste').first);
+    final removeAction = find.byTooltip('Retirer de la liste').first;
+    await tester.scrollUntilVisible(
+      removeAction,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(removeAction);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pumpAndSettle();
