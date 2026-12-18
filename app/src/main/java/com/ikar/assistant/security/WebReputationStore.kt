@@ -9,6 +9,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.net.IDN
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 
 /**
@@ -33,8 +36,6 @@ object WebReputationStore {
     private const val FILTER_FILE = "web-reputation-adblock.txt"
     private const val ACTIVE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
     @Volatile private var helper: ReputationDb? = null
-    @Volatile private var domainCache: List<String>? = null
-    @Volatile private var domainCacheExpiresAtMillis: Long = 0L
 
     private class ReputationDb(context: Context) :
         SQLiteOpenHelper(context.applicationContext, DB_NAME, null, 1) {
@@ -147,37 +148,16 @@ object WebReputationStore {
         } finally {
             db.endTransaction()
         }
-        domainCache = null
-        domainCacheExpiresAtMillis = 0L
         return domains.size
     }
 
-    fun activeDomains(context: Context, nowMillis: Long = System.currentTimeMillis()): List<String> {
-        domainCache?.let { cached ->
-            if (nowMillis < domainCacheExpiresAtMillis) return cached
-        }
-        return synchronized(this) {
-            domainCache?.let { cached ->
-                if (nowMillis < domainCacheExpiresAtMillis) return@synchronized cached
-            }
-            val db = database(context)
-            val values = mutableListOf<String>()
-            db.rawQuery(
-                "SELECT DISTINCT domain FROM domain_indicators WHERE expires_at > ? ORDER BY domain",
-                arrayOf(nowMillis.toString())
-            ).use { cursor ->
-                while (cursor.moveToNext()) values += cursor.getString(0)
-            }
-            val nextExpiry = db.rawQuery(
-                "SELECT MIN(expires_at) FROM domain_indicators WHERE expires_at > ?",
-                arrayOf(nowMillis.toString())
-            ).use { cursor ->
-                if (cursor.moveToFirst()) cursor.getLong(0) else 0L
-            }
-            values.toList().also {
-                domainCache = it
-                domainCacheExpiresAtMillis = nextExpiry.takeIf { expiry -> expiry > nowMillis } ?: nowMillis
-            }
+    /** Count without materializing the entire domain set in a 32-bit process. */
+    private fun activeDomainCount(context: Context, nowMillis: Long): Int {
+        return database(context).rawQuery(
+            "SELECT COUNT(DISTINCT domain) FROM domain_indicators WHERE expires_at > ?",
+            arrayOf(nowMillis.toString())
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
         }
     }
 
@@ -214,8 +194,14 @@ object WebReputationStore {
                     }
                 }
             }
-            if (target.exists() && !target.delete()) error("Impossible de remplacer le filtre DNS.")
-            check(staging.renameTo(target)) { "Impossible de publier le nouveau filtre DNS." }
+            try {
+                Files.move(
+                    staging.toPath(), target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(staging.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
             return target
         } catch (error: Throwable) {
             staging.delete()
@@ -242,7 +228,7 @@ object WebReputationStore {
     fun status(context: Context): Map<String, Any> {
         val summaries = sourceSummaries(context)
         val now = System.currentTimeMillis()
-        val count = activeDomains(context, now).size
+        val count = activeDomainCount(context, now)
         val lastUpdated = summaries.maxOfOrNull { it.updatedAt } ?: 0L
         val expired = summaries.any { now - it.updatedAt > ACTIVE_WINDOW_MS }
         return mapOf(
