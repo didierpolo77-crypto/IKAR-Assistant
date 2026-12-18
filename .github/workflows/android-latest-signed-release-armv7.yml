@@ -71,6 +71,12 @@ jobs:
           sudo apt-get install -y automake libtool make gcc pkg-config flex bison libssl-dev
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018" "ndk;29.0.14206865" "cmake;3.22.1"
 
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Build pinned AdGuard DNS engine for Android ARMv7
         shell: bash
         run: |
@@ -100,12 +106,6 @@ jobs:
           make -j2
           cd "$GITHUB_WORKSPACE"
           python3 scripts/validate-yara-forge-package.py /tmp/yara-host/yarac /tmp/yara-host/yara
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
