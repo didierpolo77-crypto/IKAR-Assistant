@@ -34,7 +34,8 @@ internal class LocalSocks5Relay(
     private val protectDatagram: (DatagramSocket) -> Boolean,
     private val username: String,
     private val password: String,
-    private val onDnsResponse: (ByteArray) -> Unit = {}
+    private val onDnsResponse: (ByteArray) -> Unit = {},
+    private val onDnsQuery: ((ByteArray) -> ByteArray?)? = null
 ) : Closeable {
     private val closed = AtomicBoolean(false)
     private val workers: ExecutorService = ThreadPoolExecutor(2, 16, 30, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(64), ThreadPoolExecutor.AbortPolicy())
@@ -136,6 +137,11 @@ internal class LocalSocks5Relay(
         output: DataOutputStream,
         destination: InetSocketAddress
     ) {
+        // DNS over TCP is handled locally before any upstream DNS socket is opened.
+        if (destination.port == 53 && onDnsQuery != null) {
+            handleDnsTcp(client, input, output)
+            return
+        }
         val upstream = Socket()
         try {
             if (!protectSocket(upstream)) {
@@ -171,6 +177,25 @@ internal class LocalSocks5Relay(
         }
     }
 
+    private fun handleDnsTcp(client: Socket, input: DataInputStream, output: DataOutputStream) {
+        try {
+            writeReply(output, REP_SUCCEEDED, InetAddress.getByName(LOOPBACK), 53)
+            val responseStream = DataOutputStream(BufferedOutputStream(client.getOutputStream()))
+            while (!closed.get() && !client.isClosed) {
+                val length = try { input.readUnsignedShort() } catch (_: java.io.EOFException) { break }
+                if (length !in 12..MAX_DNS_MESSAGE) break
+                val query = ByteArray(length)
+                input.readFully(query)
+                val response = runCatching { onDnsQuery?.invoke(query) }.getOrNull() ?: break
+                if (response.size !in 12..MAX_DNS_MESSAGE) break
+                responseStream.writeShort(response.size)
+                responseStream.write(response)
+                responseStream.flush()
+            }
+        } catch (_: Exception) {
+            // Close only this DNS TCP flow; never fall back to unfiltered DNS.
+        }
+    }
     private fun handleUdpAssociate(
         control: Socket,
         output: DataOutputStream,
@@ -200,6 +225,14 @@ internal class LocalSocks5Relay(
                     }
                     if (packet.address != clientAddress || packet.port != clientPort) continue
                     val parsed = parseUdpFrame(packet.data, packet.offset, packet.length) ?: continue
+                    if (parsed.first.port == 53 && onDnsQuery != null) {
+                        // Filter DNS locally before any upstream resolution.
+                        val dnsResponse = runCatching { onDnsQuery.invoke(parsed.second) }.getOrNull() ?: continue
+                        if (dnsResponse.size !in 12..MAX_DNS_MESSAGE) continue
+                        val framed = encodeUdpFrame(parsed.first.address, 53, dnsResponse)
+                        relay.send(DatagramPacket(framed, framed.size, clientAddress, clientPort))
+                        continue
+                    }
                     val outbound = DatagramSocket(null)
                     try {
                         if (!protectDatagram(outbound)) continue
@@ -208,8 +241,6 @@ internal class LocalSocks5Relay(
                         outbound.send(DatagramPacket(parsed.second, parsed.second.size))
                         val response = DatagramPacket(responseBuffer, responseBuffer.size)
                         outbound.receive(response)
-                        // Passive DNS correlation only: inspect valid DNS responses returned
-                        // by port 53. Do not alter payloads or block DNS based on parse failure.
                         if (parsed.first.port == 53 && response.port == 53) {
                             runCatching { onDnsResponse(response.data.copyOf(response.length)) }
                         }
@@ -276,6 +307,7 @@ internal class LocalSocks5Relay(
         private const val UDP_TIMEOUT_MS = 1_500
         private const val COPY_JOIN_MS = 1_000L
         private const val MAX_UDP_PACKET = 65_507
+        private const val MAX_DNS_MESSAGE = 65_535
         private const val CMD_CONNECT = 1
         private const val CMD_UDP_ASSOCIATE = 3
         private const val REP_SUCCEEDED = 0
