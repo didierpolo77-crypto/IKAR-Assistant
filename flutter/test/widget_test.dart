@@ -280,7 +280,11 @@ void main() {
 
     await tester.pumpWidget(const IkarApp());
     final card = find.text('Web Shield');
-    await tester.ensureVisible(card);
+    await tester.scrollUntilVisible(
+      card,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(card);
     await tester.pump(const Duration(milliseconds: 700));
