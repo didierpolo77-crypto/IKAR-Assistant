@@ -77,8 +77,8 @@ jobs:
           git clone --depth 1 --branch v2.11.2 https://github.com/AdguardTeam/DnsLibs.git "$RUNNER_TEMP/DnsLibs"
           cd "$RUNNER_TEMP/DnsLibs/platform/android/dnsproxy"
           chmod +x ./gradlew
-          ./gradlew :lib:publishReleasePublicationToMavenLocal \\
-            -PdnsLibsVersion=2.11.2 \\
+          ./gradlew :lib:publishReleasePublicationToMavenLocal \
+            -PdnsLibsVersion=2.11.2 \
             --no-daemon --stacktrace
           test -s "$HOME/.m2/repository/com/adguard/corelibs/dns-libs/2.11.2/dns-libs-2.11.2.aar"
 
