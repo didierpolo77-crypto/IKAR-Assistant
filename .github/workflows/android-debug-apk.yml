@@ -75,6 +75,19 @@ jobs:
         run: |
           git clone --depth 1 --branch v2.11.2 https://github.com/AdguardTeam/DnsLibs.git "$RUNNER_TEMP/DnsLibs"
           cd "$RUNNER_TEMP/DnsLibs/platform/android/dnsproxy"
+          python3 - "$RUNNER_TEMP/DnsLibs/platform/android/dnsproxy/lib/build.gradle" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          old = '            path "CMakeLists.txt"\n'
+          new = old + '            version "3.31.1"\n'
+          if old not in source:
+              raise SystemExit("Could not locate AdGuard CMake configuration")
+          if 'version "3.31.1"' not in source:
+              path.write_text(source.replace(old, new, 1))
+          print("Pinned AdGuard native build to CMake 3.31.1")
+          PY
           chmod +x ./gradlew
           ./gradlew :lib:publishReleasePublicationToMavenLocal \
             -PdnsLibsVersion=2.11.2 \
