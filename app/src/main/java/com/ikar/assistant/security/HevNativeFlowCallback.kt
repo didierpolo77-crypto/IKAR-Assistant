@@ -81,11 +81,8 @@ object HevNativeFlowCallback {
         val resolver = AndroidFlowOwnerResolver(appContext)
         // Load the indicator snapshot before the tunnel starts. The native packet
         // callback must never open SQLite or perform network I/O.
-        // Snapshot both feeds before starting the tunnel; packet callbacks never touch SQLite.
-        val indicators = (
-            ThreatIntelStore.loadHostIndicators(appContext) +
-                ThreatFoxStore.loadHostIndicators(appContext, minConfidence = 70)
-            ).distinctBy { it.host to it.root }
+        // Snapshot user-defined blocked hosts before starting the tunnel; packet callbacks never touch SQLite.
+        val indicators = ThreatIntelStore.loadHostIndicators(appContext).distinctBy { it.host to it.root }
         hostIndicators.set(indicators)
         IkarDnsHostnameCache.clear()
         rulesSnapshot.set(rules.toList())
@@ -130,6 +127,7 @@ object HevNativeFlowCallback {
                 allowed = evaluation.decision.action != IkarNetworkPolicyEngine.Action.BLOCK,
                 reason = evaluation.decision.reason,
                 destinationHost = destinationHost,
+                policyAction = evaluation.decision.action.name,
                 encryptedDns = EncryptedDnsClassifier.classify(
                     flow.protocol,
                     flow.destinationPort,
@@ -149,6 +147,13 @@ object HevNativeFlowCallback {
     }
 
     /** Clear policy callback when the global tunnel is stopped. */
+    /** Refresh the in-memory packet-path domain snapshot after a user edits the blocklist. */
+    fun refreshBlockedHostIndicators(context: Context) {
+        val indicators = ThreatIntelStore.loadHostIndicators(context.applicationContext)
+            .distinctBy { it.host to it.root }
+        hostIndicators.set(indicators)
+    }
+
     fun clearPolicyGate() {
         evaluator = null
         rulesSnapshot.set(emptyList())

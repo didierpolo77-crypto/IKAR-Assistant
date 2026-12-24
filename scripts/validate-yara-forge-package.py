@@ -173,6 +173,17 @@ with tempfile.TemporaryDirectory(prefix="ikar-yara-forge-") as temporary:
         ).stdout
         if "IKAR_EICAR_Test" not in detected:
             fail("YARA runtime did not detect the harmless EICAR test fixture")
+
+        # Also require the actual downloaded YARA Forge Full catalogue to detect
+        # the same harmless fixture; a passing synthetic rule alone is insufficient.
+        forge_detected = subprocess.run(
+            [str(yara), "-C", str(compiled), str(eicar_sample)],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        if not forge_detected.strip():
+            fail("YARA Forge Full did not detect the harmless EICAR test fixture")
+        print("YARA Forge Full EICAR detections: " + ", ".join(forge_detected.split()))
+
         clean = subprocess.run(
             [str(yara), str(eicar_rule), str(clean_sample)],
             check=True, capture_output=True, text=True,

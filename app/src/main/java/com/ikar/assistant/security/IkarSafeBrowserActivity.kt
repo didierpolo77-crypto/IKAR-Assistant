@@ -20,6 +20,7 @@ import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import java.util.concurrent.Executors
 import android.webkit.WebViewClient
 import android.net.http.SslError
 import android.widget.Button
@@ -40,6 +41,10 @@ class IkarSafeBrowserActivity : Activity() {
     private lateinit var status: TextView
     private val mainHandler = Handler(Looper.getMainLooper())
     private var safeBrowsingReady: Boolean? = null
+    @Volatile private var hostRulesReady = false
+    private val hostRulesExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "ikar-webshield-rules").apply { isDaemon = true }
+    }
     private var pendingInitialUrl: String? = null
     private var initialNavigationStarted = false
     private var currentNavigationSafeBrowsing = false
@@ -141,7 +146,7 @@ class IkarSafeBrowserActivity : Activity() {
                         val target = request.url.toString()
                         val host = normalizeHost(request.url.host.orEmpty())
                         if (host == null || isIpLiteralHost(host) ||
-                            runCatching { ThreatIntelStore.isKnownMaliciousHost(this@IkarSafeBrowserActivity, host) || ThreatFoxStore.isKnownDomain(this@IkarSafeBrowserActivity, host, 70) || ThreatFoxStore.isKnownUrl(this@IkarSafeBrowserActivity, target, 70) }.getOrDefault(false)
+                            runCatching { ThreatIntelStore.isCustomBlockedHost(this@IkarSafeBrowserActivity, host) }.getOrDefault(false)
                         ) {
                             status.text = "Destination bloquée : domaine invalide, IP directe ou menace connue."
                             Toast.makeText(this@IkarSafeBrowserActivity, "Domaine malveillant connu bloqué par IKAR.", Toast.LENGTH_LONG).show()
@@ -165,7 +170,7 @@ class IkarSafeBrowserActivity : Activity() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
                     val host = normalizeHost(request.url.host.orEmpty())
                     if (!request.isForMainFrame && (host == null || isIpLiteralHost(host) ||
-                        runCatching { ThreatIntelStore.isKnownMaliciousHost(this@IkarSafeBrowserActivity, host) || ThreatFoxStore.isKnownDomain(this@IkarSafeBrowserActivity, host, 70) || ThreatFoxStore.isKnownUrl(this@IkarSafeBrowserActivity, request.url.toString(), 70) }.getOrDefault(false))
+                        runCatching { ThreatIntelStore.isCustomBlockedHost(this@IkarSafeBrowserActivity, host) }.getOrDefault(false))
                     ) {
                         val total = blockedThreatRequests.incrementAndGet()
                         mainHandler.post {
@@ -278,9 +283,23 @@ class IkarSafeBrowserActivity : Activity() {
         privacyButton.text = if (privacyModeEnabled) "Confidentialité : activée" else "Confidentialité : standard"
         status.text = "Confidentialité active : cookies tiers bloqués, pisteurs connus filtrés, géolocalisation refusée. Ton adresse IP reste visible aux sites."
 
+        // External ACTION_VIEW launches can start this Activity without MainActivity's
+        // startup cache warm-up. Load the blocklist off the UI thread before any URL
+        // reaches loadAddress(), which must remain a fast in-memory check.
+        hostRulesExecutor.execute {
+            runCatching { ThreatIntelStore.loadHostIndicators(applicationContext) }
+            mainHandler.post {
+                if (!isFinishing && !isDestroyed) {
+                    hostRulesReady = true
+                    startInitialNavigation()
+                }
+            }
+        }
+
         val incoming = intent?.data
+        val sharedText = intent?.getStringExtra(IntentCompat.EXTRA_TEXT)
         val initial = incoming?.toString()
-            ?: intent?.getStringExtra(IntentCompat.EXTRA_TEXT)
+            ?: extractSharedUrl(sharedText)
             ?: "https://www.google.com"
         address.setText(initial)
 
@@ -327,6 +346,23 @@ class IkarSafeBrowserActivity : Activity() {
                 .lowercase().takeIf { it.isNotBlank() && it.length <= 253 }
         }.getOrNull()
 
+    /**
+     * Extracts a single URL from text shared by messaging and social apps.
+     * Trailing punctuation commonly added by chat messages is removed.
+     */
+    private fun extractSharedUrl(sharedText: String?): String? {
+        if (sharedText.isNullOrBlank()) return null
+        val candidate = Regex("""https?://[^\s<>"']+|(?:www\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:/[^\s<>"']*)?""", RegexOption.IGNORE_CASE)
+            .find(sharedText)?.value
+            ?.trimEnd('.', ',', ';', ':', ')', ']', '}', '!', '?')
+            ?: return null
+        return if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) {
+            candidate
+        } else {
+            "https://$candidate"
+        }
+    }
+
     private fun isIpLiteralHost(host: String): Boolean =
         host.contains(':') || host.matches(Regex("""\d{1,3}(?:\.\d{1,3}){3}"""))
 
@@ -343,8 +379,7 @@ class IkarSafeBrowserActivity : Activity() {
         }
         val host = runCatching { java.net.IDN.toASCII(rawHost.trimEnd('.'), java.net.IDN.USE_STD3_ASCII_RULES).lowercase() }.getOrDefault("")
         val threatMatch = runCatching {
-            ThreatIntelStore.isKnownMaliciousHost(this, host) ||
-                ThreatIntelStore.isKnownMalicious(this, rawUrl) || ThreatFoxStore.isKnownDomain(this, host, 70)
+            ThreatIntelStore.isCustomBlockedHost(this, host)
         }.getOrDefault(false)
         if (host.isBlank() || isIpLiteralHost(host) || threatMatch) {
             status.text = "Téléchargement bloqué : domaine répertorié comme malveillant."
@@ -461,7 +496,8 @@ class IkarSafeBrowserActivity : Activity() {
     }
 
     private fun startInitialNavigation() {
-        if (initialNavigationStarted || isFinishing || isDestroyed) return
+        if (initialNavigationStarted || isFinishing || isDestroyed || !hostRulesReady) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && safeBrowsingReady == null) return
         initialNavigationStarted = true
         val initial = pendingInitialUrl
         pendingInitialUrl = null
@@ -469,6 +505,11 @@ class IkarSafeBrowserActivity : Activity() {
     }
 
     private fun loadAddress(raw: String) {
+        if (!hostRulesReady) {
+            pendingInitialUrl = raw
+            status.text = "Chargement des règles locales Web Shield · navigation en attente."
+            return
+        }
         val value = raw.trim()
         val normalized = if (value.startsWith("http://", true) || value.startsWith("https://", true)) {
             value
@@ -485,15 +526,18 @@ class IkarSafeBrowserActivity : Activity() {
         address.setText(normalized)
         val parsedHost = normalizeHost(uri.host.orEmpty())
         if (parsedHost == null || isIpLiteralHost(parsedHost) ||
-            runCatching { ThreatIntelStore.isKnownMaliciousHost(this, parsedHost) || ThreatFoxStore.isKnownDomain(this, parsedHost, 70) || ThreatFoxStore.isKnownUrl(this, normalized, 70) }.getOrDefault(false)
+            runCatching { ThreatIntelStore.isCustomBlockedHost(this, parsedHost) }.getOrDefault(false)
         ) {
             status.text = "Web Shield : domaine invalide, IP directe ou menace connue. Navigation bloquée."
             Toast.makeText(this, "Domaine malveillant connu bloqué par IKAR.", Toast.LENGTH_LONG).show()
             return
         }
+        // Safe Browsing is an additional provider check, not a hard dependency.
+        // Some Android WebView providers never complete initialization; keep local
+        // link checks available and clearly disclose the reduced protection instead
+        // of making the entire browser unusable.
         if (safeBrowsingReady != true) {
-            status.text = "Navigation bloquée : Safe Browsing Android n'a pas pu être confirmé. Le mode strict refuse d'ouvrir la page sans cette vérification."
-            return
+            status.text = "Safe Browsing Android non confirmé · vérification locale IKAR uniquement pour cette navigation."
         }
         val localAssessment = SecurityCenter.checkLink(normalized)
         if (localAssessment.suspicious) {
@@ -520,6 +564,7 @@ class IkarSafeBrowserActivity : Activity() {
     }
 
     override fun onDestroy() {
+        hostRulesExecutor.shutdownNow()
         mainHandler.removeCallbacks(safeBrowsingTimeout)
         if (::browser.isInitialized) {
             browser.stopLoading()

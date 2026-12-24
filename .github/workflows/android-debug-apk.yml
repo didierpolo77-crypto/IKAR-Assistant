@@ -2,9 +2,9 @@ name: Build IKAR Assistant Android APK
 
 on:
   push:
-    branches: [ "integration/ikar-public-intel-armv7", "main", "feature/flutter-dart-migration", "feature/global-protection-and-assistant", "feature/antivirus-quarantine-hardening", "feature/gemini-provider-choice", "fix/ai-storage-diagnostics", "fix/threat-intel-key-save-diagnostics" ]
+    branches: [ "integration/ikar-public-intel-armv7", "feature/base44-secure-device-pairing-2026-12-12", "main", "feature/flutter-dart-migration", "feature/global-protection-and-assistant", "feature/antivirus-quarantine-hardening", "feature/gemini-provider-choice", "fix/ai-storage-diagnostics", "fix/threat-intel-key-save-diagnostics" ]
   pull_request:
-    branches: [ "main", "feature/ikar-apk-signing" ]
+    branches: [ "main", "feature/ikar-apk-signing", "integration/ikar-public-intel-armv7" ]
   workflow_dispatch:
 
 permissions:
@@ -46,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y automake libtool make gcc pkg-config flex bison libssl-dev
-          sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
+          sdkmanager --install "ndk;27.2.12479018" "ndk;29.0.14206865" "cmake;3.22.1" "cmake;3.31.1"
       - name: Build official libyara for Android ARMv7
         env:
           YARA_TAG: v4.5.0
@@ -69,6 +69,22 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Build pinned AdGuard DNS engine for Android ARMv7
+        shell: bash
+        run: |
+          git clone --depth 1 --branch v2.11.2 https://github.com/AdguardTeam/DnsLibs.git "$RUNNER_TEMP/DnsLibs"
+          cd "$RUNNER_TEMP/DnsLibs/platform/android/dnsproxy"
+          # DnsLibs v2.11.2 uses Conan 2 during CMake configuration.
+          python3 -m pip install --user 'conan==2.21.0'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          conan --version
+          chmod +x ./gradlew
+          ./gradlew :lib:publishReleasePublicationToMavenLocal \
+            -PdnsLibsVersion=2.11.2 \
+            --no-daemon --stacktrace
+          test -s "$HOME/.m2/repository/com/adguard/corelibs/dns-libs/2.11.2/dns-libs-2.11.2.aar"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

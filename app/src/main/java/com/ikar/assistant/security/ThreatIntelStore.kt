@@ -17,8 +17,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * URLhaus indicators are stored in indexed SQLite tables without an application-defined
- * row limit. The Auth-Key remains encrypted with Android Keystore AES-GCM.
+ * Local user-defined blocked hosts are stored in indexed SQLite. Retired feed rows
+ * remain dormant for compatibility and are not used for active blocking or updates.
  */
 object ThreatIntelStore {
     data class HostIndicator(val host: String, val root: Boolean)
@@ -31,6 +31,7 @@ object ThreatIntelStore {
     private const val COUNT = "indicator_count"
 
     @Volatile private var dbHelper: IndicatorDb? = null
+    @Volatile private var hostIndicatorCache: List<HostIndicator>? = null
 
     private class IndicatorDb(context: Context) :
         SQLiteOpenHelper(context.applicationContext, "ikar_urlhaus_indicators.db", null, 1) {
@@ -208,14 +209,9 @@ object ThreatIntelStore {
             .apply()
     }
 
-    fun isKnownSha256(context: Context, sha256: String): Boolean {
-        val normalized = sha256.trim().lowercase()
-        if (!normalized.matches(Regex("[a-f0-9]{64}"))) return false
-        return database(context).rawQuery(
-            "SELECT 1 FROM indicators WHERE kind = 'sha256' AND indicator = ? LIMIT 1",
-            arrayOf(normalized)
-        ).use { it.moveToFirst() }
-    }
+    /** Retired URLhaus hashes are retained on disk but are never used as active detections. */
+    @Deprecated("Retired feed data is not an active detection source.")
+    fun isKnownSha256(context: Context, sha256: String): Boolean = false
 
     fun hashCount(context: Context): Int =
         database(context).rawQuery("SELECT COUNT(*) FROM indicators WHERE kind = 'sha256'", null)
@@ -247,59 +243,66 @@ object ThreatIntelStore {
             put("is_root", 1)
             put("updated_at", System.currentTimeMillis())
         }
-        return db.insertWithOnConflict("indicators", null, row, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+        val inserted = db.insertWithOnConflict("indicators", null, row, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+        if (inserted) {
+            synchronized(this) {
+                hostIndicatorCache = hostIndicatorCache?.filterNot { it.host == host }?.plus(HostIndicator(host, true))
+            }
+        }
+        return inserted
     }
 
     fun removeCustomBlockedHost(context: Context, rawHost: String): Boolean {
         val host = normalizeCustomHost(rawHost) ?: return false
-        return database(context).delete(
+        val removed = database(context).delete(
             "indicators", "kind = ? AND host = ?", arrayOf("custom_block", host)
         ) > 0
-    }
-
-    fun customBlockedHosts(context: Context): List<String> {
-        val result = mutableListOf<String>()
-        database(context).rawQuery(
-            "SELECT host FROM indicators WHERE kind = 'custom_block' ORDER BY host ASC", null
-        ).use { cursor ->
-            while (cursor.moveToNext()) result += cursor.getString(0)
+        if (removed) synchronized(this) {
+            hostIndicatorCache = hostIndicatorCache?.filterNot { it.host == host }
         }
-        return result
+        return removed
     }
 
+    fun customBlockedHosts(context: Context): List<String> =
+        loadHostIndicators(context).map { it.host }.distinct().sorted()
+
+    /** Retired feed URLs are ignored; only explicit user block rules can match. */
     fun isKnownMalicious(context: Context, rawUrl: String): Boolean {
         val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
         val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
-        val exact = rawUrl.trim()
-        return database(context).rawQuery(
-            """SELECT 1 FROM indicators WHERE kind = 'url' AND
-                (indicator = ? OR (is_root = 1 AND host = ?)) LIMIT 1""",
-            arrayOf(exact, host)
-        ).use { it.moveToFirst() }
+        return isCustomBlockedHost(context, host)
     }
 
     /** Load a compact immutable snapshot for the packet path; callers must not query SQLite per flow. */
     fun loadHostIndicators(context: Context): List<HostIndicator> {
-        val result = mutableListOf<HostIndicator>()
-        database(context).rawQuery(
-            "SELECT DISTINCT host, is_root FROM indicators WHERE kind IN ('url', 'custom_block') AND host IS NOT NULL",
-            null
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                result += HostIndicator(cursor.getString(0), cursor.getInt(1) == 1)
+        hostIndicatorCache?.let { return it }
+        return synchronized(this) {
+            hostIndicatorCache?.let { return@synchronized it }
+            val result = mutableListOf<HostIndicator>()
+            database(context).rawQuery(
+                "SELECT DISTINCT host, is_root FROM indicators WHERE kind = 'custom_block' AND host IS NOT NULL",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    result += HostIndicator(cursor.getString(0), cursor.getInt(1) == 1)
+                }
             }
+            result.toList().also { hostIndicatorCache = it }
         }
-        return result
     }
 
-    fun isKnownMaliciousHost(context: Context, rawHost: String): Boolean {
-        val host = rawHost.trim().trimEnd('.').lowercase()
-        if (host.isBlank()) return false
-        return database(context).rawQuery(
-            """SELECT 1 FROM indicators WHERE kind IN ('url', 'custom_block')
-                AND (host = ? OR (is_root = 1 AND ? LIKE '%.' || host)) LIMIT 1""",
-            arrayOf(host, host)
-        ).use { it.moveToFirst() }
+    fun isKnownMaliciousHost(context: Context, rawHost: String): Boolean =
+        isCustomBlockedHost(context, rawHost)
+
+    /** Only explicit user rules participate in active blocking; retired feed rows are ignored. */
+    fun isCustomBlockedHost(context: Context, rawHost: String): Boolean {
+        val host = normalizeCustomHost(rawHost) ?: return false
+        val snapshot = hostIndicatorCache ?: return loadHostIndicators(context).any { indicator ->
+            host == indicator.host || (indicator.root && host.endsWith(".${indicator.host}"))
+        }
+        return snapshot.any { indicator ->
+            host == indicator.host || (indicator.root && host.endsWith(".${indicator.host}"))
+        }
     }
 
     fun lastUpdatedAt(context: Context): Long =

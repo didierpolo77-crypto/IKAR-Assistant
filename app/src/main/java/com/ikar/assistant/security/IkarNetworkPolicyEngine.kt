@@ -76,6 +76,10 @@ class IkarNetworkPolicyEngine(
         best(active.filter { it.source == Source.THREAT_INTEL && it.action == Action.BLOCK })
             ?.let { return it.toDecision() }
 
+        // LOG_ONLY is an explicit user policy: keep the flow open but retain a distinct audit event.
+        best(active.filter { it.source == Source.USER && it.action == Action.LOG_ONLY })
+            ?.let { return it.toDecision() }
+
         // A user allow can override ordinary app/global defaults, never a confirmed threat.
         best(active.filter { it.source == Source.USER && it.action == Action.ALLOW })
             ?.let { return it.toDecision() }

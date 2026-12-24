@@ -1,6 +1,7 @@
 package com.ikar.assistant.security
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -17,6 +18,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.FileInputStream
 import java.net.HttpURLConnection
+import java.net.UnknownHostException
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
@@ -99,6 +101,9 @@ object YaraForgeRulesScheduler {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         val request = OneTimeWorkRequestBuilder<YaraForgeUpdateWorker>()
             .setConstraints(constraints)
+            // A connected network does not guarantee that DNS/GitHub is reachable.
+            // Retry transient failures without replacing or deleting the active database.
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(IMMEDIATE_WORK, ExistingWorkPolicy.KEEP, request)
     }
@@ -239,9 +244,13 @@ class YaraForgeUpdateWorker(
                 .putString("status", "Base YARA Forge $tag validée par libyara : $validatedFiles fichiers contenant $signatureCount signatures compilées, " + (expandedBytes / (1024L * 1024L)) + " Mio décompressés.")
                 .apply()
             Result.success()
+        } catch (error: UnknownHostException) {
+            applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString("status", "DNS/GitHub temporairement inaccessible (api.github.com). La base YARA locale reste active ; nouvelle tentative automatique avec délai progressif.").apply()
+            Result.retry()
         } catch (error: java.io.IOException) {
             applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString("status", "Mise à jour YARA Forge interrompue : ${error.localizedMessage ?: "erreur réseau ou fichier"}.").apply()
+                .edit().putString("status", "Mise à jour YARA Forge interrompue : ${error.localizedMessage ?: "erreur réseau ou fichier"}. La base locale reste active ; nouvelle tentative automatique.").apply()
             Result.retry()
         } catch (error: Exception) {
             fail("Mise à jour YARA Forge non appliquée : " + (error.message ?: error.javaClass.simpleName))

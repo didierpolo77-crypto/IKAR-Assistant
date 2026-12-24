@@ -21,13 +21,13 @@ import io.flutter.plugin.common.MethodChannel
 import com.ikar.assistant.ai.OfflineChatEngine
 import com.ikar.assistant.diagnostics.IkarNotificationListener
 import com.ikar.assistant.security.ActionSafetyPolicy
-import com.ikar.assistant.security.AbuseChCredentialBridge
 import com.ikar.assistant.security.AppNetworkUsageMonitor
 import com.ikar.assistant.security.AntivirusScanHistory
 import com.ikar.assistant.security.FileQuarantineStore
 import com.ikar.assistant.security.FileScanner
 import com.ikar.assistant.security.FirewallTelemetryStore
 import com.ikar.assistant.security.DeviceTelemetryScheduler
+import com.ikar.assistant.security.IkarBase44DeviceSession
 import com.ikar.assistant.security.HevNativeFlowCallback
 import com.ikar.assistant.security.HevSocks5TunnelBridge
 import com.ikar.assistant.security.FolderAuditScheduler
@@ -35,13 +35,7 @@ import com.ikar.assistant.security.IkarDnsFirewallService
 import com.ikar.assistant.security.IkarFirewallRuleStore
 import com.ikar.assistant.security.IkarNetworkPolicyEngine
 import com.ikar.assistant.security.InstalledAppScanScheduler
-import com.ikar.assistant.security.MalwareBazaarStore
-import com.ikar.assistant.security.MalwareBazaarSyncScheduler
-import com.ikar.assistant.security.MalwareBazaarIntelStore
 import com.ikar.assistant.security.ThreatIntelStore
-import com.ikar.assistant.security.ThreatIntelScheduler
-import com.ikar.assistant.security.ThreatFoxStore
-import com.ikar.assistant.security.ThreatFoxScheduler
 import com.ikar.assistant.security.NativeYaraEngine
 import com.ikar.assistant.security.RansomwareRecoveryVault
 import com.ikar.assistant.security.SecurityCenter
@@ -74,7 +68,7 @@ class MainActivity : FlutterActivity() {
     private val restoreFolderRequestCode = 7404
     private val firewallConsentRequestCode = 7405
     private val notificationPermissionRequestCode = 7406
-    private val io = Executors.newSingleThreadExecutor()
+    private val io = Executors.newFixedThreadPool(3)
     private val startupIo = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingActionResult: MethodChannel.Result? = null
@@ -98,31 +92,44 @@ class MainActivity : FlutterActivity() {
         // Defer optional/native subsystems and WorkManager/network scheduling until
         // after Flutter's first frame. A slow provider, native init, or OEM scheduler
         // must not block Activity.onCreate and make the launcher appear to crash.
-        startupIo.execute {
+        mainHandler.postDelayed({
+            startupIo.execute {
+            startupStep("retired_feed_work_cancel") {
+                val workManager = androidx.work.WorkManager.getInstance(applicationContext)
+                listOf(
+                    "ikar_urlhaus_threat_intel",
+                    "ikar_urlhaus_threat_intel_now",
+                    "ikar_threatfox_daily",
+                    "ikar_threatfox_now",
+                    "ikar_malwarebazaar_incremental_sync",
+                    "ikar_malwarebazaar_incremental_sync_now"
+                ).forEach { workManager.cancelUniqueWork(it) }
+            }
+            startupStep("custom_host_rules_cache") { ThreatIntelStore.loadHostIndicators(applicationContext) }
             startupStep("native_yara") { NativeYaraEngine.initialize() }
             startupStep("installed_app_scan_schedule") {
                 val frequency = protectionSettings()["scanFrequency"] as String
                 InstalledAppScanScheduler.enable(this, frequency)
-                val scanPrefs = getSharedPreferences("ikar_installed_app_scan", MODE_PRIVATE)
-                if (frequency != "onDemand" && scanPrefs.getLong("last_scan_at", 0L) == 0L) {
-                    InstalledAppScanScheduler.scanAllNow(this)
-                }
+                // Do not launch a full installed-app scan while the launcher is opening.
+                // The scheduler handles periodic work; a user can request an immediate scan
+                // from the Antivirus screen after the UI is ready.
             }
             startupStep("firewall_telemetry") { FirewallTelemetryStore.initialize(this) }
             startupStep("base44_telemetry_schedule") {
-                DeviceTelemetryScheduler.enable(this)
-                DeviceTelemetryScheduler.syncNow(this)
+                // Avoid creating a failing background job before the device is paired.
+                if (IkarBase44DeviceSession.readToken(this) != null) {
+                    DeviceTelemetryScheduler.enable(this)
+                    DeviceTelemetryScheduler.syncNow(this)
+                }
             }
             startupStep("folder_audit_schedule") { FolderAuditScheduler.enable(this) }
             startupStep("yara_rules_schedule") { YaraForgeRulesScheduler.enable(this) }
             startupStep("yara_rules_update_enqueue") { YaraForgeRulesScheduler.updateNow(this) }
             startupStep("public_intel_daily_schedule") { PublicIntelScheduler.enable(this) }
             startupStep("public_intel_initial_sync") { PublicIntelScheduler.updateNow(this) }
-            startupStep("abusech_shared_credentials_and_updates") {
-                // Reuse a previously saved encrypted key from any feed; never prompt at startup.
-                AbuseChCredentialBridge.updateAll(this)
+            // Abuse.ch feeds were retired from the IKAR data plan; no network update is started here.
             }
-        }
+        }, 1200L)
     }
 
     /**
@@ -234,6 +241,26 @@ class MainActivity : FlutterActivity() {
         InstalledAppScanScheduler.enable(this, protectionSettings()["scanFrequency"] as String)
     }
 
+    /**
+     * Read-only diagnostics and filesystem/package queries must not execute on
+     * Android's main thread. A Flutter timeout cannot fire while that thread is blocked.
+     */
+    private fun respondOnIo(
+        result: MethodChannel.Result,
+        errorCode: String,
+        action: () -> Any
+    ) {
+        io.execute {
+            val outcome = runCatching(action)
+            mainHandler.post {
+                outcome.onSuccess { respond(result, it) }
+                    .onFailure { error ->
+                        fail(result, errorCode, error.localizedMessage ?: "Lecture Android impossible.")
+                    }
+            }
+        }
+    }
+
     private fun handleNativeMethod(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
@@ -310,16 +337,33 @@ class MainActivity : FlutterActivity() {
                     else { saveProtectionSettings(settings); respond(result, protectionSettings()) }
                 }
                 "getDeviceInfo" -> respond(result, deviceInfo())
+                "pairBase44Device" -> {
+                    val code = call.argument<String>("code").orEmpty()
+                    io.execute {
+                        val paired = runCatching { IkarBase44DeviceSession.pair(this, code) }
+                        mainHandler.post {
+                            paired.onSuccess {
+                                DeviceTelemetryScheduler.enable(this)
+                                DeviceTelemetryScheduler.syncNow(this)
+                                respond(result, it)
+                            }.onFailure { error ->
+                                fail(result, "BASE44_PAIRING_FAILED", error.localizedMessage ?: "Appairage Base44 impossible.")
+                            }
+                        }
+                    }
+                }
                 "syncDeviceTelemetry" -> {
                     DeviceTelemetryScheduler.syncNow(this)
                     respond(result, mapOf("queued" to true, "intervalMinutes" to 15))
                 }
-                "getPublicIntelStatus" -> respond(result, mapOf(
-                    "hashCount" to PublicIntelStore.hashCount(this),
-                    "cveCount" to PublicIntelStore.cveCount(this),
-                    "generatedAt" to PublicIntelStore.generatedAt(this),
-                    "status" to PublicIntelStore.status(this)
-                ))
+                "getPublicIntelStatus" -> respondOnIo(result, "PUBLIC_INTEL_STATUS_FAILED") {
+                    mapOf(
+                        "hashCount" to PublicIntelStore.hashCount(this),
+                        "cveCount" to PublicIntelStore.cveCount(this),
+                        "generatedAt" to PublicIntelStore.generatedAt(this),
+                        "status" to PublicIntelStore.status(this)
+                    )
+                }
                 "syncPublicIntelNow" -> {
                     PublicIntelScheduler.updateNow(this)
                     respond(result, mapOf("queued" to true, "status" to PublicIntelStore.status(this)))
@@ -330,7 +374,8 @@ class MainActivity : FlutterActivity() {
                         "lastSuccessAt" to prefs.getLong("last_success_at", 0L),
                         "lastAttemptAt" to prefs.getLong("last_attempt_at", 0L),
                         "status" to (prefs.getString("last_status", "Pas encore synchronisé.") ?: "Pas encore synchronisé."),
-                        "deviceId" to (prefs.getString("last_device_id", "") ?: "")
+                        "deviceId" to (prefs.getString("last_device_id", "") ?: ""),
+                        "paired" to (IkarBase44DeviceSession.readToken(this) != null)
                     ))
                 }
                 "executeAgentAction" -> {
@@ -401,181 +446,69 @@ class MainActivity : FlutterActivity() {
                         }.getOrDefault(emptyList<Map<String, Any>>())
                     ))
                 }
-                "getSecurityCapabilities" -> respond(result, securityCapabilities())
-                "getYaraDatabaseStatus" -> respond(result, YaraForgeRulesStatus.diagnostic(this))
-                "getThreatIntelStatus" -> io.execute {
-                    try {
-                        val payload = mapOf(
-                            "malwareBazaarCount" to MalwareBazaarIntelStore.count(this),
-                            "malwareBazaarLastSync" to MalwareBazaarIntelStore.lastSuccessfulSync(this),
-                            "malwareBazaarStatus" to MalwareBazaarIntelStore.status(this),
-                            "malwareBazaarKeyConfigured" to MalwareBazaarStore.hasAuthKey(this),
-                            "urlhausUrlCount" to ThreatIntelStore.indicatorCount(this),
-                            "urlhausHashCount" to ThreatIntelStore.hashCount(this),
-                            "urlhausLastSync" to ThreatIntelStore.lastUpdatedAt(this),
-                            "urlhausStatus" to ThreatIntelStore.updateStatus(this),
-                            "urlhausKeyConfigured" to ThreatIntelStore.hasAuthKey(this),
-                            "threatFoxCount" to ThreatFoxStore.count(this),
-                            "threatFoxActiveCount" to ThreatFoxStore.activeCount(this),
-                            "threatFoxLastSync" to ThreatFoxStore.lastSync(this),
-                            "threatFoxStatus" to ThreatFoxStore.status(this),
-                            "threatFoxKeyConfigured" to ThreatFoxStore.hasKey(this)
-                        )
-                        mainHandler.post { respond(result, payload) }
-                    } catch (error: Exception) {
-                        mainHandler.post { fail(result, "THREAT_INTEL_STATUS_FAILED", error.localizedMessage ?: "État des bases indisponible.") }
-                    }
-                }
-                "saveMalwareBazaarAuthKey" -> {
-                    val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) {
-                        fail(result, "INVALID_MALWAREBAZAAR_KEY", "Auth-Key MalwareBazaar trop courte (minimum 16 caractères).")
-                    } else {
-                        try {
-                            MalwareBazaarStore.saveAuthKey(this, key)
-                            check(MalwareBazaarStore.hasAuthKey(this) && MalwareBazaarStore.readAuthKey(this) == key) {
-                                "La clé a été écrite mais sa relecture chiffrée a échoué."
-                            }
-                            var scheduleWarning: String? = null
-                            try {
-                                MalwareBazaarSyncScheduler.enable(this)
-                                MalwareBazaarSyncScheduler.updateNow(this)
-                            } catch (scheduleError: Exception) {
-                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
-                            }
-                            respond(result, mapOf(
-                                "saved" to true,
-                                "verified" to true,
-                                "scheduled" to (scheduleWarning == null),
-                                "message" to (scheduleWarning ?: "Clé MalwareBazaar enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")
-                            ))
-                        } catch (error: Exception) {
-                            Log.e("IKAR", "MalwareBazaar Auth-Key save failed", error)
-                            fail(result, "MALWAREBAZAAR_KEY_SAVE_FAILED", "Enregistrement MalwareBazaar impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
-                        }
-                    }
-                }
-                "updateMalwareBazaarNow" -> {
-                    MalwareBazaarSyncScheduler.updateNow(this)
-                    respond(result, mapOf("scheduled" to MalwareBazaarStore.hasAuthKey(this), "message" to "Synchronisation MalwareBazaar programmée si une clé est configurée."))
-                }
-                "saveUrlhausAuthKey" -> {
-                    val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) {
-                        fail(result, "INVALID_URLHAUS_KEY", "Auth-Key URLhaus trop courte (minimum 16 caractères).")
-                    } else {
-                        try {
-                            ThreatIntelStore.saveAuthKey(this, key)
-                            check(ThreatIntelStore.hasAuthKey(this) && ThreatIntelStore.readAuthKey(this) == key) {
-                                "La clé URLhaus a été écrite mais sa relecture chiffrée a échoué."
-                            }
-                            var scheduleWarning: String? = null
-                            try {
-                                ThreatIntelScheduler.enable(this)
-                                ThreatIntelScheduler.updateNow(this)
-                            } catch (scheduleError: Exception) {
-                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
-                            }
-                            respond(result, mapOf("saved" to true, "verified" to true, "scheduled" to (scheduleWarning == null),
-                                "message" to (scheduleWarning ?: "Clé URLhaus enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")))
-                        } catch (error: Exception) {
-                            Log.e("IKAR", "URLhaus Auth-Key save failed", error)
-                            fail(result, "URLHAUS_KEY_SAVE_FAILED", "Enregistrement URLhaus impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
-                        }
-                    }
-                }
-                "updateUrlhausNow" -> {
-                    ThreatIntelScheduler.updateNow(this)
-                    respond(result, mapOf("scheduled" to ThreatIntelStore.hasAuthKey(this), "message" to "Synchronisation URLhaus programmée si une clé est configurée."))
-                }
-                "saveThreatFoxAuthKey" -> {
-                    val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) {
-                        fail(result, "INVALID_THREATFOX_KEY", "Auth-Key ThreatFox trop courte (minimum 16 caractères).")
-                    } else {
-                        try {
-                            ThreatFoxStore.saveKey(this, key)
-                            check(ThreatFoxStore.hasKey(this) && ThreatFoxStore.readKey(this) == key) {
-                                "La clé ThreatFox a été écrite mais sa relecture chiffrée a échoué."
-                            }
-                            var scheduleWarning: String? = null
-                            try {
-                                ThreatFoxScheduler.enable(this)
-                                ThreatFoxScheduler.updateNow(this)
-                            } catch (scheduleError: Exception) {
-                                scheduleWarning = "Clé enregistrée, mais planification impossible : ${scheduleError.javaClass.simpleName}."
-                            }
-                            respond(result, mapOf("saved" to true, "verified" to true, "scheduled" to (scheduleWarning == null),
-                                "message" to (scheduleWarning ?: "Clé ThreatFox enregistrée et vérifiée dans Android Keystore ; synchronisation programmée.")))
-                        } catch (error: Exception) {
-                            Log.e("IKAR", "ThreatFox Auth-Key save failed", error)
-                            fail(result, "THREATFOX_KEY_SAVE_FAILED", "Enregistrement ThreatFox impossible : ${error.localizedMessage ?: error.javaClass.simpleName}. Vérifie Android Keystore et réessaie.")
-                        }
-                    }
-                }
-                "updateThreatFoxNow" -> {
-                    ThreatFoxScheduler.updateNow(this)
-                    respond(result, mapOf("scheduled" to ThreatFoxStore.hasKey(this), "message" to "Synchronisation ThreatFox programmée si une clé est configurée."))
-                }
-                "saveAbuseChAuthKey" -> {
-                    val key = call.argument<String>("key")?.trim().orEmpty()
-                    if (key.length < 16) {
-                        fail(result, "INVALID_ABUSECH_KEY", "Clé abuse.ch trop courte (minimum 16 caractères).")
-                    } else {
-                        try {
-                            // abuse.ch issues one Auth-Key for its community APIs. Store it
-                            // separately in each encrypted module store for backwards compatibility.
-                            ThreatIntelStore.saveAuthKey(this, key)
-                            ThreatFoxStore.saveKey(this, key)
-                            MalwareBazaarStore.saveAuthKey(this, key)
-                            check(ThreatIntelStore.readAuthKey(this) == key &&
-                                ThreatFoxStore.readKey(this) == key &&
-                                MalwareBazaarStore.readAuthKey(this) == key) {
-                                "La clé commune a été enregistrée mais sa vérification chiffrée a échoué."
-                            }
-                            ThreatIntelScheduler.enable(this)
-                            ThreatIntelScheduler.updateNow(this)
-                            ThreatFoxScheduler.enable(this)
-                            ThreatFoxScheduler.updateNow(this)
-                            MalwareBazaarSyncScheduler.enable(this)
-                            MalwareBazaarSyncScheduler.updateNow(this)
-                            respond(result, mapOf(
-                                "saved" to true,
-                                "verified" to true,
-                                "scheduled" to true,
-                                "message" to "Clé abuse.ch commune enregistrée et vérifiée. Les synchronisations URLhaus, ThreatFox et MalwareBazaar sont programmées."
-                            ))
-                        } catch (error: Exception) {
-                            Log.e("IKAR", "abuse.ch shared Auth-Key save failed", error)
-                            fail(result, "ABUSECH_KEY_SAVE_FAILED",
-                                "Enregistrement de la clé commune impossible : ${error.localizedMessage ?: error.javaClass.simpleName}.")
-                        }
-                    }
-                }
+                "getSecurityCapabilities" -> respondOnIo(result, "SECURITY_CAPABILITIES_FAILED") { securityCapabilities() }
+                "getYaraDatabaseStatus" -> respondOnIo(result, "YARA_STATUS_FAILED") { YaraForgeRulesStatus.diagnostic(this) }
+                "getThreatIntelStatus" -> respond(result, mapOf(
+                    "status" to "Sources Abuse.ch retirées du périmètre actif.",
+                    "activeSources" to listOf("YARA Forge Full", "Aprensec", "TweetFeed", "CISA KEV")
+                ))
                 "updateAllThreatDatabasesNow" -> {
-                    val abuseChScheduled = AbuseChCredentialBridge.updateAll(this)
-                    if (!abuseChScheduled) YaraForgeRulesScheduler.updateNow(this)
+                    YaraForgeRulesScheduler.updateNow(this)
+                    PublicIntelScheduler.updateNow(this)
                     respond(result, mapOf(
                         "scheduled" to true,
                         "yaraScheduled" to true,
-                        "abuseChScheduled" to abuseChScheduled,
-                        "message" to if (abuseChScheduled)
-                            "YARA Forge, URLhaus, ThreatFox et MalwareBazaar : mises à jour programmées automatiquement avec la clé déjà enregistrée."
-                        else
-                            "YARA Forge est programmée sans clé. Aucune clé abuse.ch déjà enregistrée n'a été trouvée : URLhaus, ThreatFox et MalwareBazaar nécessitent leur Auth-Key officielle."
+                        "publicIntelScheduled" to true,
+                        "message" to "Mises à jour YARA Forge Full et du catalogue public programmées."
                     ))
                 }
                 "updateYaraDatabaseNow" -> {
                     YaraForgeRulesScheduler.updateNow(this)
                     respond(result, mapOf("scheduled" to true, "message" to "Mise à jour YARA Forge Full mise en file d'attente."))
                 }
-                "getFirewallStatus" -> respond(result, firewallStatus())
-                "scanInstalledAppsNow" -> {
-                    InstalledAppScanScheduler.scanAllNow(this)
-                    respond(result, mapOf("scheduled" to true, "message" to "Analyse des applications installées mise en file d'attente."))
+                "getBlockedHosts" -> respondOnIo(result, "BLOCKED_HOSTS_FAILED") {
+                    mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this))
                 }
-                "getInstalledAppScanStatus" -> respond(result, installedAppScanStatus())
-                "getFirewallRules" -> respond(result, mapOf("rules" to firewallRulesPayload()))
+                "addBlockedHost" -> respondOnIo(result, "BLOCKED_HOST_ADD_FAILED") {
+                    val host = call.argument<String>("host")?.trim().orEmpty()
+                    require(host.isNotBlank()) { "Saisis un nom de domaine, par exemple example.com." }
+                    check(ThreatIntelStore.addCustomBlockedHost(this, host)) {
+                        "Nom de domaine invalide ou impossible à enregistrer."
+                    }
+                    HevNativeFlowCallback.refreshBlockedHostIndicators(this)
+                    mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this), "added" to host)
+                }
+                "removeBlockedHost" -> respondOnIo(result, "BLOCKED_HOST_REMOVE_FAILED") {
+                    val host = call.argument<String>("host")?.trim().orEmpty()
+                    require(host.isNotBlank()) { "Nom de domaine manquant." }
+                    ThreatIntelStore.removeCustomBlockedHost(this, host)
+                    HevNativeFlowCallback.refreshBlockedHostIndicators(this)
+                    mapOf("hosts" to ThreatIntelStore.customBlockedHosts(this))
+                }
+                "getFirewallStatus" -> respondOnIo(result, "FIREWALL_STATUS_FAILED") { firewallStatus() }
+                "smartScanNow" -> respondOnIo(result, "SMART_SCAN_SCHEDULE_FAILED") {
+                    val storage = downloadMonitoringStatus()
+                    val storageAvailable = storage["enabled"] == true
+                    InstalledAppScanScheduler.scanAllNow(this)
+                    if (storageAvailable) FolderAuditScheduler.runNow(this)
+                    mapOf(
+                        "scheduled" to true,
+                        "installedAppsScheduled" to true,
+                        "sharedStorageScheduled" to storageAvailable,
+                        "scope" to storage["scope"].toString(),
+                        "message" to if (storageAvailable)
+                            "Smart Scan programmé : APK installés et stockage partagé autorisé. Les espaces privés des autres applications restent inaccessibles."
+                        else
+                            "Analyse des applications installées programmée. Pour analyser aussi le stockage partagé, autorise l'accès à tous les fichiers ou sélectionne un dossier."
+                    )
+                }
+                "scanInstalledAppsNow" -> respondOnIo(result, "ANTIVIRUS_SCAN_SCHEDULE_FAILED") {
+                    InstalledAppScanScheduler.scanAllNow(this)
+                    mapOf("scheduled" to true, "message" to "Analyse des applications installées mise en file d'attente.")
+                }
+                "getInstalledAppScanStatus" -> respondOnIo(result, "ANTIVIRUS_STATUS_FAILED") { installedAppScanStatus() }
+                "getFirewallRules" -> respondOnIo(result, "FIREWALL_RULES_FAILED") { mapOf("rules" to firewallRulesPayload()) }
+                "getFirewallApps" -> respondOnIo(result, "FIREWALL_APPS_FAILED") { mapOf("apps" to firewallAppsPayload()) }
                 "saveFirewallRule" -> {
                     val payload = call.argument<Map<String, Any?>>("rule")
                     if (payload == null) {
@@ -617,8 +550,8 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
-                "getDownloadMonitoringStatus" -> respond(result, downloadMonitoringStatus())
-                "getStorageAccessStatus" -> respond(result, storageAccessStatus())
+                "getDownloadMonitoringStatus" -> respondOnIo(result, "DOWNLOAD_STATUS_FAILED") { downloadMonitoringStatus() }
+                "getStorageAccessStatus" -> respondOnIo(result, "STORAGE_STATUS_FAILED") { storageAccessStatus() }
                 "diagnoseStorageAccess" -> io.execute {
                     val report = diagnoseStorageAccess()
                     mainHandler.post { respond(result, report) }
@@ -651,7 +584,7 @@ class MainActivity : FlutterActivity() {
                         }, backupFileRequestCode)
                     }
                 }
-                "listQuarantine" -> respond(result, mapOf("items" to listQuarantine()))
+                "listQuarantine" -> respondOnIo(result, "QUARANTINE_LIST_FAILED") { mapOf("items" to listQuarantine()) }
                 "deleteQuarantineBackup" -> {
                     val id = call.argument<String>("id")
                     if (id.isNullOrBlank()) {
@@ -691,7 +624,7 @@ class MainActivity : FlutterActivity() {
                     respond(result, mapOf("opened" to true))
                 }
                 "getNotificationAccessStatus" -> respond(result, mapOf("enabled" to isNotificationListenerEnabled()))
-                "getNotificationMonitorStatus" -> respond(result, notificationMonitorStatus())
+                "getNotificationMonitorStatus" -> respondOnIo(result, "NOTIFICATION_STATUS_FAILED") { notificationMonitorStatus() }
                 "setNotificationReadAloud" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     getSharedPreferences("ikar_notification_privacy", MODE_PRIVATE).edit()
@@ -708,7 +641,7 @@ class MainActivity : FlutterActivity() {
                         .apply()
                     respond(result, notificationMonitorStatus())
                 }
-                "getRuntimeAccessStatus" -> respond(result, runtimeAccessStatus())
+                "getRuntimeAccessStatus" -> respondOnIo(result, "RUNTIME_STATUS_FAILED") { runtimeAccessStatus() }
                 "openBatteryOptimizationSettings" -> {
                     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     respond(result, mapOf("opened" to true))
@@ -740,6 +673,9 @@ class MainActivity : FlutterActivity() {
         } catch (error: Exception) {
             fail(result, error.javaClass.simpleName.ifBlank { "NATIVE_ERROR" },
                 error.localizedMessage ?: "Erreur Android inconnue")
+        } catch (error: LinkageError) {
+            Log.e("IKAR_NATIVE", "Native module linkage failure: ${call.method}", error)
+            fail(result, "NATIVE_MODULE_UNAVAILABLE", "Le module Android demandé est indisponible : ${call.method}. Les autres protections restent accessibles.")
         }
     }
 
@@ -1028,6 +964,19 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    private fun firewallAppsPayload(): List<Map<String, Any>> =
+        packageManager.getInstalledApplications(0)
+            .map { info ->
+                mapOf(
+                    "uid" to info.uid,
+                    "packageName" to info.packageName,
+                    "label" to runCatching { info.loadLabel(packageManager).toString() }
+                        .getOrDefault(info.packageName)
+                )
+            }
+            .distinctBy { it["packageName"] }
+            .sortedBy { (it["label"] as String).lowercase(java.util.Locale.ROOT) }
+
     private fun firewallRulesPayload(): List<Map<String, Any?>> =
         IkarFirewallRuleStore.load(this).map { rule ->
             mapOf(
@@ -1171,7 +1120,7 @@ class MainActivity : FlutterActivity() {
                 val uri = data.data!!
                 io.execute {
                     try {
-                        val report = FileScanner.scan(this, uri, enrichOnline = false)
+                        val report = FileScanner.scan(this, uri)
                         val payload = mapOf(
                             "fileName" to report.fileName,
                             "sizeBytes" to report.sizeBytes,
@@ -1477,6 +1426,7 @@ class MainActivity : FlutterActivity() {
             "knownDomains" to (telemetry["knownDomains"] ?: emptyList<Any>()),
             "encryptedDnsFlows" to (telemetry["encryptedDnsFlows"] ?: emptyList<Any>()),
             "allowedFlowCount" to (telemetry["allowedFlowCount"] ?: 0),
+            "loggedOnlyFlowCount" to (telemetry["loggedOnlyFlowCount"] ?: 0),
             "blockedFlowCount" to (telemetry["blockedFlowCount"] ?: 0),
             "blockedReasons" to (telemetry["blockedReasons"] ?: emptyList<Any>()),
             "history" to (telemetry["history"] ?: emptyList<Any>()),
