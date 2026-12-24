@@ -291,6 +291,58 @@ private object DeviceTelemetryCollector {
     }
 }
 
+private object DeviceTelemetryQueue {
+    private const val PREFS = "ikar_base44_telemetry"
+    private const val KEY = "pending_event_queue"
+    private const val MAX_PENDING = 1000
+    private const val BATCH_SIZE = 50
+
+    @Synchronized
+    fun mergeAndGetBatch(context: Context, fresh: JSONArray): JSONArray {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = runCatching { JSONArray(prefs.getString(KEY, "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val pending = LinkedHashMap<String, JSONObject>()
+        for (index in 0 until stored.length()) {
+            val event = stored.optJSONObject(index) ?: continue
+            val id = event.optString("event_id")
+            if (id.isNotBlank()) pending[id] = event
+        }
+        for (index in 0 until fresh.length()) {
+            val event = fresh.optJSONObject(index) ?: continue
+            val id = event.optString("event_id")
+            if (id.isNotBlank()) pending[id] = event
+        }
+        while (pending.size > MAX_PENDING) {
+            val oldest = pending.keys.firstOrNull() ?: break
+            pending.remove(oldest)
+        }
+        val saved = JSONArray()
+        pending.values.forEach { saved.put(it) }
+        prefs.edit().putString(KEY, saved.toString()).putInt("pending_event_count", pending.size).apply()
+
+        val batch = JSONArray()
+        pending.values.take(BATCH_SIZE).forEach { batch.put(it) }
+        return batch
+    }
+
+    @Synchronized
+    fun acknowledge(context: Context, acknowledgedIds: JSONArray) {
+        val acknowledged = HashSet<String>()
+        for (index in 0 until acknowledgedIds.length()) {
+            acknowledgedIds.optString(index).takeIf { it.isNotBlank() }?.let(acknowledged::add)
+        }
+        if (acknowledged.isEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = runCatching { JSONArray(prefs.getString(KEY, "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val remaining = JSONArray()
+        for (index in 0 until stored.length()) {
+            val event = stored.optJSONObject(index) ?: continue
+            if (!acknowledged.contains(event.optString("event_id"))) remaining.put(event)
+        }
+        prefs.edit().putString(KEY, remaining.toString()).putInt("pending_event_count", remaining.length()).apply()
+    }
+}
+
 class DeviceTelemetryWorker(
     appContext: Context,
     params: WorkerParameters
@@ -304,6 +356,8 @@ class DeviceTelemetryWorker(
                 }
             val payload = DeviceTelemetryCollector.payload(applicationContext)
                 .put("device_id", IkarBase44DeviceSession.deviceId(applicationContext))
+            val freshEvents = payload.optJSONArray("events") ?: JSONArray()
+            payload.put("events", DeviceTelemetryQueue.mergeAndGetBatch(applicationContext, freshEvents))
             val endpoint = BuildConfig.BASE44_API_BASE_URL.trimEnd('/') + "/api/device-telemetry"
             val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -321,9 +375,15 @@ class DeviceTelemetryWorker(
                 val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 val response = runCatching { JSONObject(responseText) }.getOrElse { JSONObject() }
                 if (status in 200..299 && response.optBoolean("ok", false)) {
+                    DeviceTelemetryQueue.acknowledge(
+                        applicationContext,
+                        response.optJSONArray("acknowledged_event_ids") ?: JSONArray()
+                    )
+                    val pendingCount = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        .getInt("pending_event_count", 0)
                     applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putLong("last_success_at", System.currentTimeMillis())
-                        .putString("last_status", "Synchronisation Base44 réussie.")
+                        .putString("last_status", "Synchronisation Base44 réussie · $pendingCount événement(s) en attente.")
                         .putString("last_device_id", response.optString("device_id"))
                         .apply()
                     Result.success()
